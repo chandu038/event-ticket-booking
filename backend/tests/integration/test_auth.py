@@ -239,3 +239,25 @@ def test_user_cannot_register_with_empty_body(client):
     }
 
     assert missing_fields == {"name", "email", "password"}
+
+def test_user_cannot_register_as_admin(client, db_session):
+    payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": "Secure@123",
+        "role": "admin",
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["role"] == "customer"
+
+    user = db_session.execute(
+        select(User).where(User.email == payload["email"])
+    ).scalar_one()
+
+    assert user.role == "customer"
