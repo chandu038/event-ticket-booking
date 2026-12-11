@@ -8,6 +8,11 @@ import pytest
 from pydantic import ValidationError
 import pytest
 from app.core.exceptions import DuplicateEmailError
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import require_admin
+from app.db.session import get_db
 
 def test_create_admin_account(db_session):
     from app.services.admin import AdminService
@@ -140,3 +145,71 @@ def test_invalid_admin_details_are_rejected(
         error["loc"] == (field,)
         for error in exc.value.errors()
     )
+def test_admin_can_login_and_access_admin_endpoint(
+    client, db_session
+):
+    from app.services.admin import AdminService
+
+    service = AdminService(UserRepository(db_session))
+
+    admin = service.create_admin(
+        UserRegister(
+            name="System Admin",
+            email="admin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Step 1: Login using normal authentication API
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "admin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    assert token
+
+    # Step 2: Verify authenticated admin profile
+    profile_response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert profile_response.status_code == 200
+    assert profile_response.json()["id"] == admin.id
+    assert profile_response.json()["role"] == "admin"
+
+    # Step 3: Verify admin-only endpoint access
+    test_app = FastAPI()
+
+    def override_get_db():
+        yield db_session
+
+    test_app.dependency_overrides[get_db] = override_get_db
+
+    @test_app.get("/admin-only")
+    def admin_endpoint(
+        current_user: User = Depends(require_admin),
+    ):
+        return {
+            "message": "Admin access granted",
+            "role": current_user.role,
+        }
+
+    with TestClient(test_app) as admin_client:
+        response = admin_client.get(
+            "/admin-only",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "message": "Admin access granted",
+        "role": "admin",
+    }
