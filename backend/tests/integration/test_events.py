@@ -1,7 +1,7 @@
 from app.services.admin import AdminService
 from app.repositories.user import UserRepository
 from app.schemas.user import UserRegister
-
+import pytest
 
 def test_admin_can_create_event(client, db_session):
     # Create an administrator in the test database
@@ -121,3 +121,72 @@ def test_admin_cannot_create_event_with_duplicate_code(
     assert second_response.json() == {
         "detail": "Event code already exists"
     }
+@pytest.mark.parametrize(
+    "field, invalid_value",
+    [
+        ("code", ""),
+        ("name", ""),
+        ("venue", ""),
+        ("category", "invalid-category"),
+        ("date_time", "invalid-date"),
+        ("date_time", "2027-01-15T18:00:00"),
+        ("ticket_price", "-100.00"),
+        ("total_seats", 0),
+        ("total_seats", -5),
+    ],
+)
+def test_admin_cannot_create_event_with_invalid_data(
+    client, db_session, field, invalid_value
+):
+    # Create admin
+    admin_service = AdminService(UserRepository(db_session))
+
+    admin_service.create_admin(
+        UserRegister(
+            name="Event Admin",
+            email="admin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Login
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "admin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    # Valid event payload
+    event_data = {
+        "code": "EVT1001",
+        "name": "Music Festival",
+        "venue": "City Auditorium",
+        "category": "concert",
+        "date_time": "2027-01-15T18:00:00+05:30",
+        "ticket_price": "499.00",
+        "total_seats": 100,
+    }
+
+    # Make one field invalid
+    event_data[field] = invalid_value
+
+    response = client.post(
+        "/api/events",
+        json=event_data,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", field]
+        for error in errors
+    )
