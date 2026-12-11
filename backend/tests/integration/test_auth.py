@@ -2,7 +2,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import select
 
 from app.models.user import User
-
+import pytest
 
 def test_user_can_register_successfully(client):
     payload = {
@@ -83,3 +83,35 @@ def test_registered_user_is_stored_with_hashed_password(
 
     assert "password" not in response.json()
     assert "password_hash" not in response.json()
+@pytest.mark.parametrize(
+    "invalid_email",
+    [
+        "invalid-email",
+        "user@",
+        "@example.com",
+        "user@example",
+        "",
+    ],
+)
+def test_user_cannot_register_with_invalid_email(
+    client, invalid_email
+):
+    payload = {
+        "name": "Test User",
+        "email": invalid_email,
+        "password": "SecurePass123!",
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", "email"]
+        for error in errors
+    )
