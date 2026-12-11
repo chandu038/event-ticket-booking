@@ -4,6 +4,9 @@ from app.models.user import User
 from app.repositories.user import UserRepository
 from app.schemas.user import UserRegister
 from app.core.security import verify_password
+import pytest
+
+from app.core.exceptions import DuplicateEmailError
 
 def test_create_admin_account(db_session):
     from app.services.admin import AdminService
@@ -74,3 +77,36 @@ def test_admin_password_is_securely_hashed(db_session):
         "Wrong@123",
         saved_admin.password_hash,
     )
+def test_duplicate_admin_email_is_rejected(db_session):
+    from app.services.admin import AdminService
+
+    repository = UserRepository(db_session)
+    service = AdminService(repository)
+
+    admin_data = UserRegister(
+        name="System Admin",
+        email="admin@example.com",
+        password="Secure@123",
+    )
+
+    # First admin creation must succeed
+    first_admin = service.create_admin(admin_data)
+
+    assert first_admin.id is not None
+    assert first_admin.role == "admin"
+
+    # Creating another admin with the same email must fail
+    with pytest.raises(
+        DuplicateEmailError,
+        match="Email already registered",
+    ):
+        service.create_admin(admin_data)
+
+    # Verify the original admin still exists
+    db_session.expire_all()
+
+    saved_admin = db_session.get(User, first_admin.id)
+
+    assert saved_admin is not None
+    assert saved_admin.role == "admin"
+    assert saved_admin.email == "admin@example.com"
