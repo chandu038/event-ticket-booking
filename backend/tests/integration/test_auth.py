@@ -172,3 +172,70 @@ def test_user_can_register_with_valid_password(
     )
 
     assert response.status_code == 201
+
+@pytest.mark.parametrize(
+    "missing_field",
+    ["name", "email", "password"],
+)
+def test_user_cannot_register_with_missing_field(
+    client, missing_field
+):
+    payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    payload.pop(missing_field)
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", missing_field]
+        and error["type"] == "missing"
+        for error in errors
+    )
+
+
+def test_user_cannot_register_with_empty_name(client):
+    payload = {
+        "name": "",
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    assert any(
+        error["loc"] == ["body", "name"]
+        for error in response.json()["detail"]
+    )
+
+
+def test_user_cannot_register_with_empty_body(client):
+    response = client.post(
+        "/api/auth/register",
+        json={},
+    )
+
+    assert response.status_code == 422
+
+    missing_fields = {
+        error["loc"][-1]
+        for error in response.json()["detail"]
+        if error["type"] == "missing"
+    }
+
+    assert missing_fields == {"name", "email", "password"}
