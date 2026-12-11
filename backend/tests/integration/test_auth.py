@@ -8,7 +8,7 @@ def test_user_can_register_successfully(client):
     payload = {
         "name": "Test User",
         "email": "user@example.com",
-        "password": "SecurePass123!",
+        "password": "Secure@123",
     }
 
     response = client.post(
@@ -29,7 +29,7 @@ def test_user_cannot_register_with_duplicate_email(client):
     payload = {
         "name": "Test User",
         "email": "user@example.com",
-        "password": "SecurePass123!",
+        "password": "Secure@123",
     }
 
     first_response = client.post(
@@ -54,7 +54,7 @@ def test_registered_user_is_stored_with_hashed_password(
     payload = {
         "name": "Test User",
         "email": "secure@example.com",
-        "password": "SecurePass123!",
+        "password": "Secure@123",
     }
 
     response = client.post(
@@ -99,7 +99,7 @@ def test_user_cannot_register_with_invalid_email(
     payload = {
         "name": "Test User",
         "email": invalid_email,
-        "password": "SecurePass123!",
+        "password": "Secure@123",
     }
 
     response = client.post(
@@ -115,3 +115,60 @@ def test_user_cannot_register_with_invalid_email(
         error["loc"] == ["body", "email"]
         for error in errors
     )
+@pytest.mark.parametrize(
+    "invalid_password",
+    [
+        "",
+        "Pass@12",
+        "Password@1234",
+        "password@123",
+        "PASSWORD@123",
+        "Password@abc",
+        "Password1234",
+    ],
+)
+def test_user_cannot_register_with_invalid_password(
+    client, invalid_password
+):
+    payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": invalid_password,
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", "password"]
+        for error in errors
+    )
+@pytest.mark.parametrize(
+    "valid_password",
+    [
+        "Pass@123",
+        "Secure@123",
+        "Password@123",
+    ],
+)
+def test_user_can_register_with_valid_password(
+    client, valid_password
+):
+    payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": valid_password,
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 201
