@@ -3,6 +3,8 @@ from sqlalchemy import select
 
 from app.models.user import User
 import pytest
+import jwt
+from app.core.config import settings
 
 def test_user_can_register_successfully(client):
     payload = {
@@ -393,3 +395,57 @@ def test_user_cannot_login_with_unregistered_email(client):
     assert "password_hash" not in data
     assert login_payload["password"] not in response.text
     assert response.headers["WWW-Authenticate"] == "Bearer"
+def test_login_returns_valid_signed_jwt(client):
+    registration_payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    registration_response = client.post(
+        "/api/auth/register",
+        json=registration_payload,
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": registration_payload["email"],
+            "password": registration_payload["password"],
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    header = jwt.get_unverified_header(token)
+
+    assert header["alg"] == settings.jwt_algorithm
+
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={
+            "require": ["sub", "iat", "exp"]
+        },
+    )
+
+    assert payload["sub"] == str(user_id)
+
+    assert isinstance(payload["iat"], int)
+    assert isinstance(payload["exp"], int)
+
+    assert payload["exp"] > payload["iat"]
+
+    assert payload["exp"] - payload["iat"] == (
+        settings.jwt_access_token_expire_minutes * 60
+    )
+
+    assert "password" not in payload
+    assert "password_hash" not in payload
