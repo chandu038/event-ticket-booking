@@ -1,5 +1,8 @@
+from psycopg.errors import UniqueViolation
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DuplicateEmailError
 from app.models.user import User
 
 
@@ -21,7 +24,22 @@ class UserRepository:
         )
 
         self.db.add(user)
-        self.db.commit()
+
+        try:
+            self.db.commit()
+        except IntegrityError as exc:
+            self.db.rollback()
+
+            if (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name == "users_email_key"
+            ):
+                raise DuplicateEmailError(
+                    "Email already registered"
+                ) from exc
+
+            raise
+
         self.db.refresh(user)
 
         return user

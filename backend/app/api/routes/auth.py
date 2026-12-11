@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DuplicateEmailError
 from app.db.session import get_db
 from app.repositories.user import UserRepository
 from app.schemas.user import UserRegister, UserResponse
@@ -25,6 +26,12 @@ def register(
     repository = UserRepository(db)
     service = AuthService(repository)
 
-    user = service.register(data)
+    try:
+        user = service.register(data)
+    except DuplicateEmailError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
     return UserResponse.model_validate(user)
