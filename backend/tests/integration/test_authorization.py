@@ -114,3 +114,34 @@ def test_customer_cannot_access_admin_only_endpoint(
     assert response.json() == {
         "detail": "Admin access required"
     }
+def test_unauthenticated_user_cannot_access_admin_only_endpoint(
+    db_session,
+):
+    from app.api.dependencies import require_admin
+
+    test_app = FastAPI()
+
+    def override_get_db():
+        yield db_session
+
+    test_app.dependency_overrides[get_db] = override_get_db
+
+    @test_app.get("/admin-only")
+    def admin_endpoint(
+        current_user: User = Depends(require_admin),
+    ):
+        return {
+            "message": "Admin access granted",
+            "role": current_user.role,
+        }
+
+    with TestClient(test_app) as admin_client:
+        response = admin_client.get("/admin-only")
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
