@@ -34,7 +34,7 @@ def test_admin_can_create_event(client, db_session):
         "name": "Music Festival",
         "venue": "City Auditorium",
         "category": "concert",
-        "date_time": "2027-01-15T18:00:00Z",
+        "date_time": "2027-01-15T18:00:00+05:30",
         "ticket_price": "499.00",
         "total_seats": 100,
     }
