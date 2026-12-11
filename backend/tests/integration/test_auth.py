@@ -261,3 +261,41 @@ def test_user_cannot_register_as_admin(client, db_session):
     ).scalar_one()
 
     assert user.role == "customer"
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "password@123",
+        },
+        {
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "Pass@1",
+        },
+        {
+            "email": "user@example.com",
+            "password": "Secure@123",
+        },
+        {
+            "name": "Test User",
+            "email": "invalid-email",
+            "password": "Secure@123",
+        },
+    ],
+)
+def test_validation_errors_do_not_expose_password(
+    client, payload
+):
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert payload["password"] not in response.text
+
+    errors = response.json()["detail"]
+
+    assert all("input" not in error for error in errors)
