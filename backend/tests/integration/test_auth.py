@@ -299,3 +299,38 @@ def test_validation_errors_do_not_expose_password(
     errors = response.json()["detail"]
 
     assert all("input" not in error for error in errors)
+
+def test_registered_user_can_login_successfully(client):
+    registration_payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    registration_response = client.post(
+        "/api/auth/register",
+        json=registration_payload,
+    )
+
+    assert registration_response.status_code == 201
+
+    login_payload = {
+        "email": registration_payload["email"],
+        "password": registration_payload["password"],
+    }
+
+    response = client.post(
+        "/api/auth/login",
+        json=login_payload,
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert "access_token" in data
+    assert isinstance(data["access_token"], str)
+    assert data["access_token"]
+    assert data["token_type"] == "bearer"
+    assert "password" not in data
+    assert "password_hash" not in data
