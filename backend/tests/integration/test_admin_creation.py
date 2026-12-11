@@ -5,7 +5,8 @@ from app.repositories.user import UserRepository
 from app.schemas.user import UserRegister
 from app.core.security import verify_password
 import pytest
-
+from pydantic import ValidationError
+import pytest
 from app.core.exceptions import DuplicateEmailError
 
 def test_create_admin_account(db_session):
@@ -110,3 +111,32 @@ def test_duplicate_admin_email_is_rejected(db_session):
     assert saved_admin is not None
     assert saved_admin.role == "admin"
     assert saved_admin.email == "admin@example.com"
+@pytest.mark.parametrize(
+    "field, invalid_value",
+    [
+        ("name", ""),
+        ("email", "invalid-email"),
+        ("password", "weak"),
+        ("password", "password123"),
+        ("password", "PASSWORD@123"),
+        ("password", "Password123"),
+    ],
+)
+def test_invalid_admin_details_are_rejected(
+    field, invalid_value
+):
+    data = {
+        "name": "System Admin",
+        "email": "admin@example.com",
+        "password": "Secure@123",
+    }
+
+    data[field] = invalid_value
+
+    with pytest.raises(ValidationError) as exc:
+        UserRegister(**data)
+
+    assert any(
+        error["loc"] == (field,)
+        for error in exc.value.errors()
+    )
