@@ -1,4 +1,5 @@
 from psycopg.errors import UniqueViolation
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,3 +44,8 @@ class UserRepository:
         self.db.refresh(user)
 
         return user
+
+    def get_by_email(self, email: str) -> User | None:
+        statement = select(User).where(User.email == email)
+
+        return self.db.execute(statement).scalar_one_or_none()

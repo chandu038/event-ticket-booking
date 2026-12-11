@@ -26,3 +26,7 @@ async def validation_exception_handler(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": errors},
     )
+class InvalidCredentialsError(Exception):
+    """Raised when login credentials are invalid."""
+
+    pass

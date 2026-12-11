@@ -1,7 +1,12 @@
-from app.core.security import hash_password
+from app.core.exceptions import InvalidCredentialsError
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+)
 from app.models.user import User
 from app.repositories.user import UserRepository
-from app.schemas.user import UserRegister
+from app.schemas.user import UserRegister, UserLogin
 
 
 class AuthService:
@@ -16,3 +21,21 @@ class AuthService:
             email=data.email,
             password_hash=hashed_password,
         )
+
+    def login(self, data: UserLogin) -> str:
+        user = self.user_repository.get_by_email(data.email)
+
+        if user is None:
+            raise InvalidCredentialsError(
+                "Invalid email or password"
+            )
+
+        if not verify_password(
+            data.password,
+            user.password_hash,
+        ):
+            raise InvalidCredentialsError(
+                "Invalid email or password"
+            )
+
+        return create_access_token(user.id)
