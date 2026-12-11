@@ -22,6 +22,13 @@ router = APIRouter(
 )
 
 
+def get_auth_service(
+    db: Session = Depends(get_db),
+) -> AuthService:
+    repository = UserRepository(db)
+    return AuthService(repository)
+
+
 @router.post(
     "/register",
     response_model=UserResponse,
@@ -29,11 +36,8 @@ router = APIRouter(
 )
 def register(
     data: UserRegister,
-    db: Session = Depends(get_db),
+    service: AuthService = Depends(get_auth_service),
 ) -> UserResponse:
-    repository = UserRepository(db)
-    service = AuthService(repository)
-
     try:
         user = service.register(data)
     except DuplicateEmailError as exc:
@@ -52,11 +56,8 @@ def register(
 )
 def login(
     data: UserLogin,
-    db: Session = Depends(get_db),
+    service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
-    repository = UserRepository(db)
-    service = AuthService(repository)
-
     try:
         access_token = service.login(data)
     except InvalidCredentialsError as exc:
