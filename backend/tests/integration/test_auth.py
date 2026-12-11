@@ -449,3 +449,78 @@ def test_login_returns_valid_signed_jwt(client):
 
     assert "password" not in payload
     assert "password_hash" not in payload
+@pytest.mark.parametrize(
+    "missing_field",
+    ["email", "password"],
+)
+def test_user_cannot_login_with_missing_field(
+    client, missing_field
+):
+    payload = {
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    payload.pop(missing_field)
+
+    response = client.post(
+        "/api/auth/login",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", missing_field]
+        and error["type"] == "missing"
+        for error in errors
+    )
+def test_user_cannot_login_with_empty_body(client):
+    response = client.post(
+        "/api/auth/login",
+        json={},
+    )
+
+    assert response.status_code == 422
+
+    missing_fields = {
+        error["loc"][-1]
+        for error in response.json()["detail"]
+        if error["type"] == "missing"
+    }
+
+    assert missing_fields == {"email", "password"}
+@pytest.mark.parametrize(
+    "field, invalid_value",
+    [
+        ("email", "invalid-email"),
+        ("email", ""),
+        ("email", "user@"),
+        ("password", ""),
+    ],
+)
+def test_user_cannot_login_with_invalid_input(
+    client, field, invalid_value
+):
+    payload = {
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    payload[field] = invalid_value
+
+    response = client.post(
+        "/api/auth/login",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", field]
+        for error in errors
+    )
