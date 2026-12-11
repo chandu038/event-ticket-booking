@@ -1,3 +1,9 @@
+from pwdlib import PasswordHash
+from sqlalchemy import select
+
+from app.models.user import User
+
+
 def test_user_can_register_successfully(client):
     payload = {
         "name": "Test User",
@@ -42,3 +48,38 @@ def test_user_cannot_register_with_duplicate_email(client):
     assert second_response.json() == {
         "detail": "Email already registered"
     }
+def test_registered_user_is_stored_with_hashed_password(
+    client, db_session
+):
+    payload = {
+        "name": "Test User",
+        "email": "secure@example.com",
+        "password": "SecurePass123!",
+    }
+
+    response = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert response.status_code == 201
+
+    user = db_session.execute(
+        select(User).where(User.email == payload["email"])
+    ).scalar_one()
+
+    assert user.id == response.json()["id"]
+    assert user.name == payload["name"]
+    assert user.email == payload["email"]
+    assert user.role == "customer"
+
+    assert user.password_hash != payload["password"]
+    assert user.password_hash.startswith("$argon2id$")
+
+    assert PasswordHash.recommended().verify(
+        payload["password"],
+        user.password_hash,
+    )
+
+    assert "password" not in response.json()
+    assert "password_hash" not in response.json()
