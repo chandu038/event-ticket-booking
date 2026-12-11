@@ -7,6 +7,8 @@ from app.models.user import User
 from app.repositories.event import EventRepository
 from app.schemas.event import EventCreate, EventResponse
 from app.services.event import EventService
+from fastapi import APIRouter, Depends, HTTPException, status
+from app.core.exceptions import DuplicateEventCodeError
 
 
 router = APIRouter(
@@ -32,5 +34,13 @@ def create_event(
     current_user: User = Depends(require_admin),
     service: EventService = Depends(get_event_service),
 ) -> EventResponse:
-    event = service.create_event(data)
+    try:
+        event = service.create_event(data)
+
+    except DuplicateEventCodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event code already exists",
+        ) from exc
+
     return EventResponse.model_validate(event)

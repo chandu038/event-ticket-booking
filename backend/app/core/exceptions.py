@@ -30,3 +30,7 @@ class InvalidCredentialsError(Exception):
     """Raised when login credentials are invalid."""
 
     pass
+
+class DuplicateEventCodeError(Exception):
+    """Raised when an event code already exists."""
+    pass

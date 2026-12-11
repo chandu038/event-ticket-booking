@@ -1,7 +1,10 @@
 from sqlalchemy.orm import Session
 
 from app.models.event import Event
+from psycopg.errors import UniqueViolation
+from sqlalchemy.exc import IntegrityError
 
+from app.core.exceptions import DuplicateEventCodeError
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -29,7 +32,21 @@ class EventRepository:
         )
 
         self.db.add(event)
-        self.db.commit()
+        try:
+            self.db.commit()
+
+        except IntegrityError as exc:
+            self.db.rollback()
+
+            if (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name == "events_code_key"
+    ):
+                raise DuplicateEventCodeError(
+                "Event code already exists"
+                ) from exc
+
+            raise
         self.db.refresh(event)
 
         return event
