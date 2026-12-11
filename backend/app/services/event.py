@@ -1,0 +1,19 @@
+from app.models.event import Event
+from app.repositories.event import EventRepository
+from app.schemas.event import EventCreate
+
+
+class EventService:
+    def __init__(self, event_repository: EventRepository):
+        self.event_repository = event_repository
+
+    def create_event(self, data: EventCreate) -> Event:
+        return self.event_repository.create(
+            code=data.code,
+            name=data.name,
+            venue=data.venue,
+            category=data.category.value,
+            date_time=data.date_time,
+            ticket_price=data.ticket_price,
+            total_seats=data.total_seats,
+        )
