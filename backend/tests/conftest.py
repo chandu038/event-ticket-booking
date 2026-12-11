@@ -8,6 +8,10 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.db.session import get_db
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
 
 @pytest.fixture(scope="session")
 def test_engine():
@@ -63,3 +67,36 @@ def client(db_session):
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+@pytest.fixture(scope="session")
+def test_engine():
+    if not settings.test_database_url:
+        raise RuntimeError("TEST_DATABASE_URL is not configured")
+
+    url = make_url(settings.test_database_url)
+
+    if url.database != "event_booking_test":
+        raise RuntimeError("Tests must use the test database")
+
+    engine = create_engine(url, pool_pre_ping=True)
+
+    try:
+        backend_dir = Path(__file__).resolve().parents[1]
+
+        alembic_config = Config(
+            str(backend_dir / "alembic.ini")
+        )
+
+        alembic_config.set_main_option(
+            "script_location",
+            str(backend_dir / "alembic"),
+        )
+
+        with engine.begin() as connection:
+            alembic_config.attributes["connection"] = connection
+
+            command.upgrade(alembic_config, "head")
+
+        yield engine
+
+    finally:
+        engine.dispose()
