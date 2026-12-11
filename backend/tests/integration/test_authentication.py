@@ -41,3 +41,13 @@ def test_authenticated_user_can_access_own_profile(client):
         "email": registration_payload["email"],
         "role": "customer",
     }
+def test_unauthenticated_user_cannot_access_profile(client):
+    response = client.get("/api/auth/me")
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
