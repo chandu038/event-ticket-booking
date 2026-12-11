@@ -524,3 +524,47 @@ def test_user_cannot_login_with_invalid_input(
         error["loc"] == ["body", field]
         for error in errors
     )
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "email": "invalid-email",
+            "password": "Secure@123",
+        },
+        {
+            "password": "Secure@123",
+        },
+        {
+            "email": "",
+            "password": "Secure@123",
+        },
+        {
+            "email": "user@",
+            "password": "Private@456",
+        },
+    ],
+)
+def test_login_validation_errors_do_not_expose_password(
+    client, payload
+):
+    response = client.post(
+        "/api/auth/login",
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    assert payload["password"] not in response.text
+    assert "password_hash" not in response.text
+
+    errors = response.json()["detail"]
+
+    assert all(
+        "input" not in error
+        for error in errors
+    )
+
+    assert all(
+        "ctx" not in error
+        for error in errors
+    )
