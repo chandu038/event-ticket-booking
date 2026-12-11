@@ -6,6 +6,7 @@ import pytest
 
 from app.core.config import settings
 from app.core.security import create_access_token
+from app.models.user import User
 
 def test_authenticated_user_can_access_own_profile(client):
     registration_payload = {
@@ -317,6 +318,47 @@ def test_token_with_invalid_timestamp_claim_is_rejected(
         "/api/auth/me",
         headers={
             "Authorization": f"Bearer {invalid_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+def test_token_belonging_to_deleted_user_is_rejected(
+    client, db_session
+):
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    token = create_access_token(user_id)
+
+    user = db_session.get(User, user_id)
+
+    assert user is not None
+
+    db_session.delete(user)
+    db_session.commit()
+
+    assert db_session.get(User, user_id) is None
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {token}"
         },
     )
 
