@@ -190,3 +190,76 @@ def test_admin_cannot_create_event_with_invalid_data(
         error["loc"] == ["body", field]
         for error in errors
     )
+
+def test_customer_cannot_create_event(client):
+    # Register a normal customer
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Normal Customer",
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+    assert registration_response.json()["role"] == "customer"
+
+    # Login as customer
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    event_data = {
+        "code": "EVT2001",
+        "name": "Music Concert",
+        "venue": "Hyderabad Auditorium",
+        "category": "concert",
+        "date_time": "2027-01-15T18:00:00+05:30",
+        "ticket_price": "499.00",
+        "total_seats": 100,
+    }
+
+    # Customer attempts to create an event
+    response = client.post(
+        "/api/events",
+        json=event_data,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": "Admin access required"
+    }
+def test_unauthenticated_user_cannot_create_event(client):
+    event_data = {
+        "code": "EVT2002",
+        "name": "Technology Conference",
+        "venue": "Hyderabad Convention Centre",
+        "category": "conference",
+        "date_time": "2027-02-20T10:00:00+05:30",
+        "ticket_price": "999.00",
+        "total_seats": 200,
+    }
+
+    # No Authorization header
+    response = client.post(
+        "/api/events",
+        json=event_data,
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
