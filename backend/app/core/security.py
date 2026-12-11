@@ -41,3 +41,19 @@ def create_access_token(user_id: int) -> str:
         settings.jwt_secret_key,
         algorithm=settings.jwt_algorithm,
     )
+def decode_access_token(token: str) -> int:
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={
+            "require": ["sub", "iat", "exp"]
+        },
+    )
+
+    user_id = int(payload["sub"])
+
+    if user_id <= 0:
+        raise ValueError("Invalid user ID")
+
+    return user_id

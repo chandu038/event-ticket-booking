@@ -14,6 +14,8 @@ from app.schemas.user import (
     TokenResponse,
 )
 from app.services.auth import AuthService
+from app.api.dependencies import get_current_user
+from app.models.user import User
 
 
 router = APIRouter(
@@ -68,3 +70,12 @@ def login(
         ) from exc
 
     return TokenResponse(access_token=access_token)
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_profile(
+    current_user: User = Depends(get_current_user),
+) -> UserResponse:
+    return UserResponse.model_validate(current_user)
