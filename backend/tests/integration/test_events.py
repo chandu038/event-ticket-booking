@@ -1,0 +1,61 @@
+from app.services.admin import AdminService
+from app.repositories.user import UserRepository
+from app.schemas.user import UserRegister
+
+
+def test_admin_can_create_event(client, db_session):
+    # Create an administrator in the test database
+    service = AdminService(UserRepository(db_session))
+
+    service.create_admin(
+        UserRegister(
+            name="Event Admin",
+            email="admin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Login to receive an access token
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "admin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    # Create an event as an administrator
+    event_data = {
+        "code": "EVT1001",
+        "name": "Music Festival",
+        "venue": "City Auditorium",
+        "category": "concert",
+        "date_time": "15-01-2027T18:00:00Z",
+        "ticket_price": "499.00",
+        "total_seats": 100,
+    }
+
+    response = client.post(
+        "/api/events",
+        json=event_data,
+        headers={
+            "Authorization": f"Bearer {token}"
+        },
+    )
+
+    assert response.status_code == 201
+
+    created_event = response.json()
+
+    assert created_event["id"] is not None
+    assert created_event["code"] == "EVT1001"
+    assert created_event["name"] == "Music Festival"
+    assert created_event["venue"] == "City Auditorium"
+    assert created_event["category"] == "concert"
+    assert created_event["ticket_price"] == "499.00"
+    assert created_event["total_seats"] == 100
+    assert created_event["available_seats"] == 100
