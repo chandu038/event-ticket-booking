@@ -370,3 +370,26 @@ def test_user_cannot_login_with_incorrect_password(client):
     assert "password_hash" not in data
     assert login_payload["password"] not in response.text
     assert response.headers["WWW-Authenticate"] == "Bearer"
+def test_user_cannot_login_with_unregistered_email(client):
+    login_payload = {
+        "email": "unknown@example.com",
+        "password": "Secure@123",
+    }
+
+    response = client.post(
+        "/api/auth/login",
+        json=login_payload,
+    )
+
+    assert response.status_code == 401
+
+    data = response.json()
+
+    assert data == {
+        "detail": "Invalid email or password"
+    }
+
+    assert "access_token" not in data
+    assert "password_hash" not in data
+    assert login_payload["password"] not in response.text
+    assert response.headers["WWW-Authenticate"] == "Bearer"
