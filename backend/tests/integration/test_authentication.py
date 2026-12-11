@@ -1,3 +1,12 @@
+import base64
+import json
+
+import jwt
+import pytest
+
+from app.core.config import settings
+from app.core.security import create_access_token
+
 def test_authenticated_user_can_access_own_profile(client):
     registration_payload = {
         "name": "Test User",
@@ -51,3 +60,113 @@ def test_unauthenticated_user_cannot_access_profile(client):
     }
 
     assert response.headers["WWW-Authenticate"] == "Bearer"
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "invalid-token",
+        "abc.def.ghi",
+        "not-a-jwt",
+    ],
+)
+def test_malformed_token_is_rejected(client, token):
+    response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+def test_token_signed_with_wrong_secret_is_rejected(client):
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    valid_token = create_access_token(user_id)
+
+    payload = jwt.decode(
+        valid_token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    invalid_token = jwt.encode(
+        payload,
+        settings.jwt_secret_key + "-incorrect",
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {invalid_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+def test_tampered_token_is_rejected(client):
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    valid_token = create_access_token(user_id)
+
+    header, payload, signature = valid_token.split(".")
+
+    decoded_payload = jwt.decode(
+        valid_token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    decoded_payload["role"] = "admin"
+
+    modified_payload = base64.urlsafe_b64encode(
+        json.dumps(decoded_payload).encode()
+    ).decode().rstrip("=")
+
+    tampered_token = (
+        f"{header}.{modified_payload}.{signature}"
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {tampered_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
