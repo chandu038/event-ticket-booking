@@ -334,3 +334,39 @@ def test_registered_user_can_login_successfully(client):
     assert data["token_type"] == "bearer"
     assert "password" not in data
     assert "password_hash" not in data
+def test_user_cannot_login_with_incorrect_password(client):
+    registration_payload = {
+        "name": "Test User",
+        "email": "user@example.com",
+        "password": "Secure@123",
+    }
+
+    registration_response = client.post(
+        "/api/auth/register",
+        json=registration_payload,
+    )
+
+    assert registration_response.status_code == 201
+
+    login_payload = {
+        "email": registration_payload["email"],
+        "password": "Wrong@123",
+    }
+
+    response = client.post(
+        "/api/auth/login",
+        json=login_payload,
+    )
+
+    assert response.status_code == 401
+
+    data = response.json()
+
+    assert data == {
+        "detail": "Invalid email or password"
+    }
+
+    assert "access_token" not in data
+    assert "password_hash" not in data
+    assert login_payload["password"] not in response.text
+    assert response.headers["WWW-Authenticate"] == "Bearer"
