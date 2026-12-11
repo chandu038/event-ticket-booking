@@ -63,3 +63,54 @@ def test_admin_can_access_admin_only_endpoint(
         "message": "Admin access granted",
         "role": "admin",
     }
+def test_customer_cannot_access_admin_only_endpoint(
+    client, db_session
+):
+    from app.api.dependencies import require_admin
+
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Customer User",
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    registered_user = registration_response.json()
+
+    assert registered_user["role"] == "customer"
+
+    token = create_access_token(registered_user["id"])
+
+    test_app = FastAPI()
+
+    def override_get_db():
+        yield db_session
+
+    test_app.dependency_overrides[get_db] = override_get_db
+
+    @test_app.get("/admin-only")
+    def admin_endpoint(
+        current_user: User = Depends(require_admin),
+    ):
+        return {
+            "message": "Admin access granted",
+            "role": current_user.role,
+        }
+
+    with TestClient(test_app) as admin_client:
+        response = admin_client.get(
+            "/admin-only",
+            headers={
+                "Authorization": f"Bearer {token}"
+            },
+        )
+
+    assert response.status_code == 403
+
+    assert response.json() == {
+        "detail": "Admin access required"
+    }
