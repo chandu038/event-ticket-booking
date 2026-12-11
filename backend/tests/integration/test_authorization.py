@@ -1,41 +1,18 @@
+import jwt
+import pytest
+
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import require_admin
+from app.core.config import settings
+from app.core.security import create_access_token
 from app.db.session import get_db
 from app.models.user import User
-from app.core.security import create_access_token
-import jwt
-
-from app.core.config import settings
 
 
-def test_admin_can_access_admin_only_endpoint(
-    client, db_session
-):
-    from app.api.dependencies import require_admin
-
-    registration_response = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Admin User",
-            "email": "admin@example.com",
-            "password": "Secure@123",
-        },
-    )
-
-    assert registration_response.status_code == 201
-
-    user_id = registration_response.json()["id"]
-
-    user = db_session.get(User, user_id)
-
-    assert user is not None
-
-    user.role = "admin"
-    db_session.commit()
-
-    token = create_access_token(user_id)
-
+@pytest.fixture
+def admin_client(db_session):
     test_app = FastAPI()
 
     def override_get_db():
@@ -52,13 +29,41 @@ def test_admin_can_access_admin_only_endpoint(
             "role": current_user.role,
         }
 
-    with TestClient(test_app) as admin_client:
-        response = admin_client.get(
-            "/admin-only",
-            headers={
-                "Authorization": f"Bearer {token}"
-            },
-        )
+    try:
+        with TestClient(test_app) as test_client:
+            yield test_client
+    finally:
+        test_app.dependency_overrides.clear()
+
+
+def test_admin_can_access_admin_only_endpoint(
+    client, db_session, admin_client
+):
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Admin User",
+            "email": "admin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    user = db_session.get(User, user_id)
+    assert user is not None
+
+    user.role = "admin"
+    db_session.commit()
+
+    token = create_access_token(user_id)
+
+    response = admin_client.get(
+        "/admin-only",
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
     assert response.status_code == 200
 
@@ -66,11 +71,11 @@ def test_admin_can_access_admin_only_endpoint(
         "message": "Admin access granted",
         "role": "admin",
     }
-def test_customer_cannot_access_admin_only_endpoint(
-    client, db_session
-):
-    from app.api.dependencies import require_admin
 
+
+def test_customer_cannot_access_admin_only_endpoint(
+    client, admin_client
+):
     registration_response = client.post(
         "/api/auth/register",
         json={
@@ -88,58 +93,22 @@ def test_customer_cannot_access_admin_only_endpoint(
 
     token = create_access_token(registered_user["id"])
 
-    test_app = FastAPI()
-
-    def override_get_db():
-        yield db_session
-
-    test_app.dependency_overrides[get_db] = override_get_db
-
-    @test_app.get("/admin-only")
-    def admin_endpoint(
-        current_user: User = Depends(require_admin),
-    ):
-        return {
-            "message": "Admin access granted",
-            "role": current_user.role,
-        }
-
-    with TestClient(test_app) as admin_client:
-        response = admin_client.get(
-            "/admin-only",
-            headers={
-                "Authorization": f"Bearer {token}"
-            },
-        )
+    response = admin_client.get(
+        "/admin-only",
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
     assert response.status_code == 403
 
     assert response.json() == {
         "detail": "Admin access required"
     }
+
+
 def test_unauthenticated_user_cannot_access_admin_only_endpoint(
-    db_session,
+    admin_client,
 ):
-    from app.api.dependencies import require_admin
-
-    test_app = FastAPI()
-
-    def override_get_db():
-        yield db_session
-
-    test_app.dependency_overrides[get_db] = override_get_db
-
-    @test_app.get("/admin-only")
-    def admin_endpoint(
-        current_user: User = Depends(require_admin),
-    ):
-        return {
-            "message": "Admin access granted",
-            "role": current_user.role,
-        }
-
-    with TestClient(test_app) as admin_client:
-        response = admin_client.get("/admin-only")
+    response = admin_client.get("/admin-only")
 
     assert response.status_code == 401
 
@@ -148,11 +117,11 @@ def test_unauthenticated_user_cannot_access_admin_only_endpoint(
     }
 
     assert response.headers["WWW-Authenticate"] == "Bearer"
-def test_customer_with_admin_jwt_claim_cannot_access_admin_endpoint(
-    client, db_session
-):
-    from app.api.dependencies import require_admin
 
+
+def test_customer_with_admin_jwt_claim_cannot_access_admin_endpoint(
+    client, admin_client
+):
     registration_response = client.post(
         "/api/auth/register",
         json={
@@ -184,40 +153,23 @@ def test_customer_with_admin_jwt_claim_cannot_access_admin_endpoint(
         algorithm=settings.jwt_algorithm,
     )
 
-    test_app = FastAPI()
-
-    def override_get_db():
-        yield db_session
-
-    test_app.dependency_overrides[get_db] = override_get_db
-
-    @test_app.get("/admin-only")
-    def admin_endpoint(
-        current_user: User = Depends(require_admin),
-    ):
-        return {
-            "message": "Admin access granted",
-            "role": current_user.role,
-        }
-
-    with TestClient(test_app) as admin_client:
-        response = admin_client.get(
-            "/admin-only",
-            headers={
-                "Authorization": f"Bearer {misleading_token}"
-            },
-        )
+    response = admin_client.get(
+        "/admin-only",
+        headers={
+            "Authorization": f"Bearer {misleading_token}"
+        },
+    )
 
     assert response.status_code == 403
 
     assert response.json() == {
         "detail": "Admin access required"
     }
-def test_admin_loses_access_after_role_revocation(
-    client, db_session
-):
-    from app.api.dependencies import require_admin
 
+
+def test_admin_loses_access_after_role_revocation(
+    client, db_session, admin_client
+):
     registration_response = client.post(
         "/api/auth/register",
         json={
@@ -232,7 +184,6 @@ def test_admin_loses_access_after_role_revocation(
     user_id = registration_response.json()["id"]
 
     user = db_session.get(User, user_id)
-
     assert user is not None
 
     user.role = "admin"
@@ -240,50 +191,32 @@ def test_admin_loses_access_after_role_revocation(
 
     token = create_access_token(user_id)
 
-    test_app = FastAPI()
-
-    def override_get_db():
-        yield db_session
-
-    test_app.dependency_overrides[get_db] = override_get_db
-
-    @test_app.get("/admin-only")
-    def admin_endpoint(
-        current_user: User = Depends(require_admin),
-    ):
-        return {
-            "message": "Admin access granted",
-            "role": current_user.role,
-        }
-
     headers = {
         "Authorization": f"Bearer {token}"
     }
 
-    with TestClient(test_app) as admin_client:
+    # Verify initial admin access
+    response = admin_client.get(
+        "/admin-only",
+        headers=headers,
+    )
 
-        # Verify initial admin access
-        response = admin_client.get(
-            "/admin-only",
-            headers=headers,
-        )
+    assert response.status_code == 200
+    assert response.json()["role"] == "admin"
 
-        assert response.status_code == 200
-        assert response.json()["role"] == "admin"
+    # Revoke admin permissions
+    user.role = "customer"
+    db_session.commit()
+    db_session.expire_all()
 
-        # Revoke admin permissions
-        user.role = "customer"
-        db_session.commit()
-        db_session.expire_all()
+    # Retry using the same JWT
+    response = admin_client.get(
+        "/admin-only",
+        headers=headers,
+    )
 
-        # Retry using the same JWT
-        response = admin_client.get(
-            "/admin-only",
-            headers=headers,
-        )
+    assert response.status_code == 403
 
-        assert response.status_code == 403
-
-        assert response.json() == {
-            "detail": "Admin access required"
-        }
+    assert response.json() == {
+        "detail": "Admin access required"
+    }
