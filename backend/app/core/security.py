@@ -53,7 +53,7 @@ def decode_access_token(token: str) -> int:
 
     user_id = int(payload["sub"])
 
-    if user_id <= 0:
+    if not 1 <= user_id <= 2_147_483_647:
         raise ValueError("Invalid user ID")
 
     return user_id
