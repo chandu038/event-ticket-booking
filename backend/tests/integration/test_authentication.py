@@ -170,3 +170,39 @@ def test_tampered_token_is_rejected(client):
     assert response.json() == {
         "detail": "Invalid or missing authentication credentials"
     }
+def test_expired_token_is_rejected(client, monkeypatch):
+    registration_response = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test User",
+            "email": "user@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration_response.status_code == 201
+
+    user_id = registration_response.json()["id"]
+
+    monkeypatch.setattr(
+        settings,
+        "jwt_access_token_expire_minutes",
+        -1,
+    )
+
+    expired_token = create_access_token(user_id)
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {expired_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
