@@ -59,3 +59,65 @@ def test_admin_can_create_event(client, db_session):
     assert created_event["ticket_price"] == "499.00"
     assert created_event["total_seats"] == 100
     assert created_event["available_seats"] == 100
+def test_admin_cannot_create_event_with_duplicate_code(
+    client, db_session
+):
+    # Create administrator
+    service = AdminService(UserRepository(db_session))
+
+    service.create_admin(
+        UserRegister(
+            name="Event Admin",
+            email="admin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Login as administrator
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "admin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
+
+    event_data = {
+        "code": "EVT1001",
+        "name": "Music Festival",
+        "venue": "City Auditorium",
+        "category": "concert",
+        "date_time": "2027-01-15T18:00:00+05:30",
+        "ticket_price": "499.00",
+        "total_seats": 100,
+    }
+
+    # First event creation should succeed
+    first_response = client.post(
+        "/api/events",
+        json=event_data,
+        headers=headers,
+    )
+
+    assert first_response.status_code == 201
+
+    # Creating another event with same code must fail
+    second_response = client.post(
+        "/api/events",
+        json=event_data,
+        headers=headers,
+    )
+
+    assert second_response.status_code == 409
+
+    assert second_response.json() == {
+        "detail": "Event code already exists"
+    }
