@@ -206,3 +206,124 @@ def test_expired_token_is_rejected(client, monkeypatch):
     }
 
     assert response.headers["WWW-Authenticate"] == "Bearer"
+@pytest.mark.parametrize(
+    "missing_claim",
+    ["sub", "iat", "exp"],
+)
+def test_token_with_missing_required_claim_is_rejected(
+    client, missing_claim
+):
+    valid_token = create_access_token(user_id=1)
+
+    payload = jwt.decode(
+        valid_token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    payload.pop(missing_claim)
+
+    invalid_token = jwt.encode(
+        payload,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {invalid_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+@pytest.mark.parametrize(
+    "invalid_subject",
+    [
+        "abc",
+        "0",
+        "-1",
+        "",
+        "2147483648",
+        123,
+    ],
+)
+def test_token_with_invalid_subject_is_rejected(
+    client, invalid_subject
+):
+    valid_token = create_access_token(user_id=1)
+
+    payload = jwt.decode(
+        valid_token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    payload["sub"] = invalid_subject
+
+    invalid_token = jwt.encode(
+        payload,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {invalid_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+@pytest.mark.parametrize(
+    "claim, invalid_value",
+    [
+        ("exp", "invalid-expiration"),
+        ("iat", "invalid-issued-at"),
+    ],
+)
+def test_token_with_invalid_timestamp_claim_is_rejected(
+    client, claim, invalid_value
+):
+    valid_token = create_access_token(user_id=1)
+
+    payload = jwt.decode(
+        valid_token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+
+    payload[claim] = invalid_value
+
+    invalid_token = jwt.encode(
+        payload,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={
+            "Authorization": f"Bearer {invalid_token}"
+        },
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Invalid or missing authentication credentials"
+    }
+
+    assert response.headers["WWW-Authenticate"] == "Bearer"
