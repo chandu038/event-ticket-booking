@@ -391,3 +391,66 @@ def test_past_events_are_excluded_from_upcoming_list(client, db_session):
     assert "EVT4001" not in event_codes
     assert "EVT4002" in event_codes
     assert len(events) == 1
+def test_upcoming_events_are_sorted_by_date(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    now = datetime.now(timezone.utc)
+
+    # Intentionally insert events in the wrong order
+    for code, days in [
+        ("EVT_LATE", 30),
+        ("EVT_EARLY", 5),
+        ("EVT_MIDDLE", 15),
+    ]:
+        repository.create(
+            code=code,
+            name=f"Event {code}",
+            venue="Hyderabad Auditorium",
+            category="concert",
+            date_time=now + timedelta(days=days),
+            ticket_price=Decimal("499.00"),
+            total_seats=100,
+        )
+
+    # Register a customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test Customer",
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    # Login as customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Fetch upcoming events
+    response = client.get(
+        "/api/events",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+    event_codes = [event["code"] for event in events]
+
+    assert event_codes == [
+        "EVT_EARLY",
+        "EVT_MIDDLE",
+        "EVT_LATE",
+    ]
