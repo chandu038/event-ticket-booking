@@ -2,7 +2,9 @@ from app.services.admin import AdminService
 from app.repositories.user import UserRepository
 from app.schemas.user import UserRegister
 import pytest
-
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from app.repositories.event import EventRepository
 def test_admin_can_create_event(client, db_session):
     # Create an administrator in the test database
     service = AdminService(UserRepository(db_session))
@@ -319,9 +321,73 @@ def test_authenticated_user_can_view_upcoming_events(client, db_session):
     assert len(events) == 1
     assert events[0]["code"] == "EVT3001"
     assert events[0]["available_seats"] == 150
-    
+
 def test_unauthenticated_user_cannot_view_events(client):
     response = client.get("/api/events")
 
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == "Bearer"
+def test_past_events_are_excluded_from_upcoming_list(client, db_session):
+    repository = EventRepository(db_session)
+
+    now = datetime.now(timezone.utc)
+
+    # Create a past event
+    repository.create(
+        code="EVT4001",
+        name="Past Music Festival",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=now - timedelta(days=2),
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    # Create an upcoming event
+    repository.create(
+        code="EVT4002",
+        name="Upcoming Technology Conference",
+        venue="Hyderabad Convention Centre",
+        category="conference",
+        date_time=now + timedelta(days=30),
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    # Register customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test Customer",
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    # Login customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Fetch upcoming events
+    response = client.get(
+        "/api/events",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+    event_codes = [event["code"] for event in events]
+
+    assert "EVT4001" not in event_codes
+    assert "EVT4002" in event_codes
+    assert len(events) == 1
