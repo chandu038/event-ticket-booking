@@ -1,22 +1,34 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.orm import Session
-from app.schemas.booking import BookingCreate, BookingResponse
-from app.api.dependencies import require_admin
-from app.db.session import get_db
-from app.models.user import User
-from app.repositories.event import EventRepository
-from app.schemas.event import EventCreate, EventResponse
-from app.services.event import EventService
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from app.core.exceptions import DuplicateEventCodeError
-from app.api.dependencies import get_current_user, require_admin
-from app.schemas.event import EventCategory
+
 from datetime import datetime
 from decimal import Decimal
-from app.schemas.event import AddSeatsRequest
+from typing import Literal
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    status,
+)
 from sqlalchemy.orm import Session
+
+from app.api.dependencies import get_current_user, require_admin
+from app.core.exceptions import DuplicateEventCodeError
+from app.db.session import get_db
+from app.models.user import User
 from app.repositories.booking import BookingRepository
+from app.repositories.event import EventRepository
+from app.schemas.booking import BookingCreate, BookingResponse
+from app.schemas.event import (
+    AddSeatsRequest,
+    EventCategory,
+    EventCreate,
+    EventResponse,
+)
 from app.services.booking import BookingService
+from app.services.event import EventService
+
+
 router = APIRouter(
     prefix="/api/events",
     tags=["Events"],
@@ -28,6 +40,13 @@ def get_event_service(
 ) -> EventService:
     repository = EventRepository(db)
     return EventService(repository)
+
+
+def get_booking_service(
+    db: Session = Depends(get_db),
+) -> BookingService:
+    repository = BookingRepository(db)
+    return BookingService(repository)
 
 
 @router.post(
@@ -50,6 +69,8 @@ def create_event(
         ) from exc
 
     return EventResponse.model_validate(event)
+
+
 @router.get(
     "",
     response_model=list[EventResponse],
@@ -65,6 +86,7 @@ def list_upcoming_events(
         EventResponse.model_validate(event)
         for event in events
     ]
+
 
 @router.get(
     "/search",
@@ -83,27 +105,58 @@ def search_events(
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
     if (
-    min_price is not None
-    and max_price is not None
-    and min_price > max_price
-):
+        min_price is not None
+        and max_price is not None
+        and min_price > max_price
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="min_price must be less than or equal to max_price",
         )
+
     events = service.search_events(
         name=name,
         venue=venue,
-        category=category.value if category is not None else None,
+        category=(
+            category.value if category is not None else None
+        ),
         date_from=date_from,
         date_to=date_to,
         min_price=min_price,
         max_price=max_price,
     )
+
     return [
         EventResponse.model_validate(event)
         for event in events
     ]
+
+
+# IMPORTANT:
+# Register this static route before dynamic /{event_id} routes.
+@router.get(
+    "/by-status",
+    response_model=list[EventResponse],
+    status_code=status.HTTP_200_OK,
+)
+def list_events_by_status(
+    event_status: Literal[
+        "upcoming",
+        "live",
+        "closed",
+        "started",
+    ] = Query(alias="status"),
+    current_user: User = Depends(get_current_user),
+    service: EventService = Depends(get_event_service),
+) -> list[EventResponse]:
+    events = service.get_events_by_status(event_status)
+
+    return [
+        EventResponse.model_validate(event)
+        for event in events
+    ]
+
+
 @router.put(
     "/{event_id}",
     response_model=EventResponse,
@@ -162,6 +215,8 @@ def delete_event(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found",
         )
+
+
 @router.post(
     "/{event_id}/add-seats",
     response_model=EventResponse,
@@ -173,7 +228,6 @@ def add_seats(
     current_user: User = Depends(require_admin),
     service: EventService = Depends(get_event_service),
 ) -> EventResponse:
-
     event = service.add_seats(event_id, data.seats)
 
     if event is None:
@@ -184,11 +238,6 @@ def add_seats(
 
     return EventResponse.model_validate(event)
 
-def get_booking_service(
-    db: Session = Depends(get_db),
-) -> BookingService:
-    repository = BookingRepository(db)
-    return BookingService(repository)
 
 @router.post(
     "/{event_id}/book",
@@ -201,7 +250,6 @@ def book_tickets(
     current_user: User = Depends(get_current_user),
     service: BookingService = Depends(get_booking_service),
 ) -> BookingResponse:
-
     try:
         booking = service.book_tickets(
             user_id=current_user.id,

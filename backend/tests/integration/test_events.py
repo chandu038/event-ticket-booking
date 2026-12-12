@@ -1523,3 +1523,332 @@ def test_customer_cannot_add_seats_to_event(client, db_session):
 
     assert event.total_seats == 100
     assert event.available_seats == 100
+
+def test_admin_create_event_returns_end_time(client, db_session):
+    """Creating an event must preserve its end time."""
+
+    # Arrange: Create an administrator
+    admin_service = AdminService(UserRepository(db_session))
+
+    admin_service.create_admin(
+        UserRegister(
+            name="End Time Admin",
+            email="endtimeadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Login as administrator
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "endtimeadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    # Event starts in 14 days and lasts 3 hours
+    start_time = datetime.now(timezone.utc) + timedelta(days=14)
+    end_time = start_time + timedelta(hours=3)
+
+    event_data = {
+        "code": "EVT_END_TIME_001",
+        "name": "Technology Conference",
+        "venue": "Hyderabad Convention Centre",
+        "category": "conference",
+        "date_time": start_time.isoformat(),
+        "end_time": end_time.isoformat(),
+        "ticket_price": "999.00",
+        "total_seats": 100,
+    }
+
+    # Act: Create the event
+    response = client.post(
+        "/api/events",
+        json=event_data,
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    # Assert: End time must be stored and returned
+    assert response.status_code == 201
+
+    created_event = response.json()
+
+    assert created_event["code"] == "EVT_END_TIME_001"
+    assert "end_time" in created_event
+
+    returned_end_time = datetime.fromisoformat(
+        created_event["end_time"].replace("Z", "+00:00")
+    )
+
+    assert returned_end_time == end_time
+
+def test_created_event_response_includes_upcoming_status(
+    client,
+    db_session,
+):
+    """The event API should expose its calculated status."""
+
+    # Arrange: Create an administrator.
+    admin_service = AdminService(UserRepository(db_session))
+
+    admin_service.create_admin(
+        UserRegister(
+            name="Status Test Admin",
+            email="statusadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "statusadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    # Create an event in the future.
+    start_time = datetime.now(timezone.utc) + timedelta(days=7)
+    end_time = start_time + timedelta(hours=3)
+
+    response = client.post(
+        "/api/events",
+        json={
+            "code": "EVT_STATUS_001",
+            "name": "Upcoming Technology Conference",
+            "venue": "Hyderabad Convention Centre",
+            "category": "conference",
+            "date_time": start_time.isoformat(),
+            "end_time": end_time.isoformat(),
+            "ticket_price": "499.00",
+            "total_seats": 100,
+        },
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    # Assert.
+    assert response.status_code == 201
+
+    created_event = response.json()
+
+    assert created_event["code"] == "EVT_STATUS_001"
+    assert created_event["status"] == "upcoming"
+
+def test_customer_can_view_closed_events_by_status(
+    client,
+    db_session,
+):
+    """Customers can retrieve closed events by status."""
+
+    repository = EventRepository(db_session)
+    now = datetime.now(timezone.utc)
+
+    # Create an event that has already ended.
+    repository.create(
+        code="EVT_CLOSED_001",
+        name="Completed Tech Conference",
+        venue="Hyderabad Convention Centre",
+        category="conference",
+        date_time=now - timedelta(days=2),
+        end_time=now - timedelta(days=1),
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    # Create an upcoming event that must not appear.
+    repository.create(
+        code="EVT_FUTURE_001",
+        name="Upcoming Tech Conference",
+        venue="Hyderabad Convention Centre",
+        category="conference",
+        date_time=now + timedelta(days=7),
+        end_time=now + timedelta(days=7, hours=3),
+        ticket_price=Decimal("999.00"),
+        total_seats=150,
+    )
+
+    # Register a customer.
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Status Customer",
+            "email": "statuscustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    # Login.
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "statuscustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Request closed events.
+    response = client.get(
+        "/api/events/by-status",
+        params={"status": "closed"},
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT_CLOSED_001"
+    assert events[0]["status"] == "closed"
+    assert events[0]["end_time"] is not None
+
+@pytest.mark.parametrize(
+    "status_filter,start_offset,end_offset",
+    [
+        ("upcoming", 2, 5),
+        ("live", -1, 2),
+        ("closed", -5, -2),
+        ("started", -1, None),
+    ],
+)
+def test_customer_can_filter_events_by_status(
+    client,
+    db_session,
+    status_filter,
+    start_offset,
+    end_offset,
+):
+    """Return events matching their calculated status."""
+
+    now = datetime.now(timezone.utc)
+
+    start_time = now + timedelta(hours=start_offset)
+    end_time = (
+        now + timedelta(hours=end_offset)
+        if end_offset is not None
+        else None
+    )
+
+    repository = EventRepository(db_session)
+
+    repository.create(
+        code=f"EVT_STATUS_{status_filter.upper()}",
+        name=f"{status_filter.title()} Conference",
+        venue="Hyderabad Convention Centre",
+        category="conference",
+        date_time=start_time,
+        end_time=end_time,
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Status Filter Customer",
+            "email": "statusfilter@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "statusfilter@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    response = client.get(
+        "/api/events/by-status",
+        params={"status": status_filter},
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert len(events) == 1
+    assert events[0]["status"] == status_filter
+
+
+def test_event_status_filter_rejects_invalid_status(
+    client,
+):
+    """Reject unsupported event status filters."""
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Invalid Status Customer",
+            "email": "invalidstatus@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "invalidstatus@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    response = client.get(
+        "/api/events/by-status",
+        params={"status": "cancelled"},
+        headers={
+            "Authorization": (
+                f"Bearer {login.json()['access_token']}"
+            )
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_unauthenticated_user_cannot_filter_events_by_status(
+    client,
+):
+    """The event-status endpoint requires authentication."""
+
+    response = client.get(
+        "/api/events/by-status",
+        params={"status": "closed"},
+    )
+
+    assert response.status_code == 401

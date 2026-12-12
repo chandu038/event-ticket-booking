@@ -1,6 +1,7 @@
+
 from datetime import datetime
 from decimal import Decimal
-from app.db.base import Base
+
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -28,6 +29,10 @@ class Event(Base):
         CheckConstraint(
             "available_seats >= 0 AND available_seats <= total_seats",
             name="ck_events_available_seats_valid",
+        ),
+        CheckConstraint(
+            "end_time IS NULL OR end_time > date_time",
+            name="ck_events_end_time_after_start",
         ),
     )
 
@@ -61,6 +66,11 @@ class Event(Base):
     date_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+    )
+
+    end_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     ticket_price: Mapped[Decimal] = mapped_column(

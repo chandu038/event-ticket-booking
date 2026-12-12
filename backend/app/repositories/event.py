@@ -1,16 +1,17 @@
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from psycopg.errors import UniqueViolation
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.event import Event
-from psycopg.errors import UniqueViolation
-from sqlalchemy.exc import IntegrityError
-
 from app.core.exceptions import DuplicateEventCodeError
-from datetime import datetime, timezone
-from sqlalchemy import select
-from decimal import Decimal
-from app.schemas.event import EventCreate
-from sqlalchemy import select
 from app.models.booking import Booking
+from app.models.event import Event
+from app.schemas.event import EventCreate
+
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -22,9 +23,10 @@ class EventRepository:
         name: str,
         venue: str,
         category: str,
-        date_time,
-        ticket_price,
+        date_time: datetime,
+        ticket_price: Decimal,
         total_seats: int,
+        end_time: datetime | None = None,
     ) -> Event:
         event = Event(
             code=code,
@@ -32,30 +34,32 @@ class EventRepository:
             venue=venue,
             category=category,
             date_time=date_time,
+            end_time=end_time,
             ticket_price=ticket_price,
             total_seats=total_seats,
             available_seats=total_seats,
         )
 
         self.db.add(event)
+
         try:
             self.db.commit()
-
         except IntegrityError as exc:
             self.db.rollback()
 
             if (
                 isinstance(exc.orig, UniqueViolation)
                 and exc.orig.diag.constraint_name == "events_code_key"
-    ):
+            ):
                 raise DuplicateEventCodeError(
-                "Event code already exists"
+                    "Event code already exists"
                 ) from exc
 
             raise
-        self.db.refresh(event)
 
+        self.db.refresh(event)
         return event
+
     def get_upcoming_events(self) -> list[Event]:
         now = datetime.now(timezone.utc)
 
@@ -65,9 +69,8 @@ class EventRepository:
             .order_by(Event.date_time.asc())
         )
 
-        return list(
-            self.db.scalars(statement).all()
-    )
+        return list(self.db.scalars(statement).all())
+
     def search_by_name(self, name: str) -> list[Event]:
         now = datetime.now(timezone.utc)
 
@@ -81,6 +84,7 @@ class EventRepository:
         )
 
         return list(self.db.scalars(statement).all())
+
     def search_by_venue(self, venue: str) -> list[Event]:
         now = datetime.now(timezone.utc)
 
@@ -94,6 +98,7 @@ class EventRepository:
         )
 
         return list(self.db.scalars(statement).all())
+
     def search_by_category(self, category: str) -> list[Event]:
         now = datetime.now(timezone.utc)
 
@@ -107,6 +112,7 @@ class EventRepository:
         )
 
         return list(self.db.scalars(statement).all())
+
     def search_by_date_range(
         self,
         date_from: datetime | None = None,
@@ -117,14 +123,19 @@ class EventRepository:
         statement = select(Event).where(Event.date_time > now)
 
         if date_from is not None:
-            statement = statement.where(Event.date_time >= date_from)
+            statement = statement.where(
+                Event.date_time >= date_from
+            )
 
         if date_to is not None:
-            statement = statement.where(Event.date_time <= date_to)
+            statement = statement.where(
+                Event.date_time <= date_to
+            )
 
         statement = statement.order_by(Event.date_time.asc())
 
         return list(self.db.scalars(statement).all())
+
     def search_by_price_range(
         self,
         min_price: Decimal | None = None,
@@ -147,6 +158,7 @@ class EventRepository:
         statement = statement.order_by(Event.date_time.asc())
 
         return list(self.db.scalars(statement).all())
+
     def search_events(
         self,
         name: str | None = None,
@@ -199,13 +211,67 @@ class EventRepository:
         statement = statement.order_by(Event.date_time.asc())
 
         return list(self.db.scalars(statement).all())
-    def update(self, event_id: int, data: EventCreate) -> Event | None:
+
+    
+    def get_events_by_status(
+        self,
+        event_status: str,
+    ) -> list[Event]:
+        """Retrieve events by their calculated time-based status."""
+
+        now = datetime.now(timezone.utc)
+
+        statement = select(Event)
+
+        if event_status == "upcoming":
+            statement = statement.where(
+                Event.date_time > now
+            )
+
+        elif event_status == "live":
+            statement = statement.where(
+                Event.date_time <= now,
+                Event.end_time.is_not(None),
+                Event.end_time > now,
+            )
+
+        elif event_status == "closed":
+            statement = statement.where(
+                Event.end_time.is_not(None),
+                Event.end_time <= now,
+            )
+
+        elif event_status == "started":
+            statement = statement.where(
+                Event.date_time <= now,
+                Event.end_time.is_(None),
+            )
+
+        else:
+            raise ValueError("Invalid event status")
+
+        statement = statement.order_by(
+            Event.date_time.desc()
+            if event_status in ("closed", "started")
+            else Event.date_time.asc()
+        )
+
+        return list(self.db.scalars(statement).all())
+
+
+    def update(
+        self,
+        event_id: int,
+        data: EventCreate,
+    ) -> Event | None:
         event = self.db.get(Event, event_id)
 
         if event is None:
             return None
 
-        booked_seats = event.total_seats - event.available_seats
+        booked_seats = (
+            event.total_seats - event.available_seats
+        )
 
         if data.total_seats < booked_seats:
             raise ValueError(
@@ -216,15 +282,18 @@ class EventRepository:
         event.name = data.name
         event.venue = data.venue
         event.category = data.category.value
-        event.date_time = data.date_time
-        event.ticket_price = data.ticket_price
 
+        event.date_time = data.date_time
+        event.end_time = data.end_time
+
+        event.ticket_price = data.ticket_price
         event.total_seats = data.total_seats
-        event.available_seats = data.total_seats - booked_seats
+        event.available_seats = (
+            data.total_seats - booked_seats
+        )
 
         try:
             self.db.commit()
-
         except IntegrityError as exc:
             self.db.rollback()
 
@@ -240,16 +309,20 @@ class EventRepository:
 
         self.db.refresh(event)
         return event
-    
+
     def delete(self, event_id: int) -> bool:
-    # Lock the event while checking its bookings.
-        event = self.db.get(Event, event_id, with_for_update=True)
+        # Lock the event before checking its bookings.
+        event = self.db.get(
+            Event,
+            event_id,
+            with_for_update=True,
+        )
 
         if event is None:
             return False
 
-        # Reject deletion if any booking exists,
-        # including previously cancelled bookings.
+        # Reject deletion when any booking exists,
+        # including cancelled bookings.
         existing_booking = self.db.scalar(
             select(Booking.id)
             .where(Booking.event_id == event_id)
@@ -265,8 +338,12 @@ class EventRepository:
         self.db.commit()
 
         return True
-    
-    def add_seats(self, event_id: int, seats: int) -> Event | None:
+
+    def add_seats(
+        self,
+        event_id: int,
+        seats: int,
+    ) -> Event | None:
         event = self.db.get(Event, event_id)
 
         if event is None:
