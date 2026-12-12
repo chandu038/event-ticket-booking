@@ -121,3 +121,76 @@ def test_customer_can_cancel_booking_and_restore_seats(client, db_session):
     db_session.refresh(event)
     assert event.available_seats == 100
 
+
+def test_customer_cannot_cancel_another_users_booking(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_CANCEL_SECURITY_001",
+        name="Private Booking Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    def register_and_login(name, email):
+        registration = client.post(
+            "/api/auth/register",
+            json={
+                "name": name,
+                "email": email,
+                "password": "Secure@123",
+            },
+        )
+        assert registration.status_code == 201
+
+        login = client.post(
+            "/api/auth/login",
+            json={
+                "email": email,
+                "password": "Secure@123",
+            },
+        )
+        assert login.status_code == 200
+        return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # Customer A owns the booking.
+    customer_a = register_and_login(
+        "Customer A", "booking-owner@example.com"
+    )
+
+    # Customer B is a different authenticated user.
+    customer_b = register_and_login(
+        "Customer B", "booking-other@example.com"
+    )
+
+    booking_response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 2},
+        headers=customer_a,
+    )
+    assert booking_response.status_code == 201
+
+    booking_id = booking_response.json()["id"]
+
+    # Customer B attempts to cancel Customer A's booking.
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=customer_b,
+    )
+
+    assert response.status_code == 404
+
+    # Booking remains confirmed.
+    owner_response = client.get(
+        "/api/bookings/me",
+        headers=customer_a,
+    )
+    assert owner_response.status_code == 200
+    assert owner_response.json()[0]["status"] == "confirmed"
+
+    # No seats were restored.
+    db_session.refresh(event)
+    assert event.available_seats == 98
