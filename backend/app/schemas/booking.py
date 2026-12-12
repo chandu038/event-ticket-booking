@@ -4,10 +4,14 @@ from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
+from pydantic import AliasChoices, BaseModel, Field
 
 class BookingCreate(BaseModel):
-    ticket_count: int = Field(ge=1, strict=True)
+    ticket_count: int = Field(
+        ge=1,
+        strict=True,
+        validation_alias=AliasChoices("tickets", "ticket_count"),
+    )
 
 
 class BookingResponse(BaseModel):
