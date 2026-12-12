@@ -265,3 +265,62 @@ def test_customer_cannot_cancel_booking_twice(client, db_session):
     db_session.refresh(event)
     assert event.available_seats == 100
 
+def test_customer_cannot_book_more_than_available_seats(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_OVERBOOK_001",
+        name="Limited Seats Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=2,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Overbooking Customer",
+            "email": "overbooking@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "overbooking@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    # Only 2 seats exist; customer attempts to book 3.
+    response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 3},
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Not enough available seats"
+
+    # Rejected booking must not deduct any seats.
+    db_session.refresh(event)
+    assert event.available_seats == 2
+
+    # No booking should have been created.
+    bookings_response = client.get(
+        "/api/bookings/me",
+        headers=headers,
+    )
+
+    assert bookings_response.status_code == 200
+    assert bookings_response.json() == []
+
