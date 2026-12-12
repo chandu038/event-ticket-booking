@@ -1,7 +1,7 @@
 from app.models.event import Event
 from app.repositories.event import EventRepository
 from app.schemas.event import EventCreate
-
+from datetime import datetime
 
 class EventService:
     def __init__(self, event_repository: EventRepository):
@@ -25,3 +25,12 @@ class EventService:
         return self.event_repository.search_by_venue(venue)
     def search_events_by_category(self, category: str) -> list[Event]:
         return self.event_repository.search_by_category(category)
+    def search_events_by_date_range(
+        self,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> list[Event]:
+        return self.event_repository.search_by_date_range(
+            date_from=date_from,
+            date_to=date_to,
+        )

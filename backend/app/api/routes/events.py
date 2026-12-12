@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.exceptions import DuplicateEventCodeError
 from app.api.dependencies import get_current_user, require_admin
 from app.schemas.event import EventCategory
+from datetime import datetime
 
 
 router = APIRouter(
@@ -61,6 +62,7 @@ def list_upcoming_events(
         EventResponse.model_validate(event)
         for event in events
     ]
+
 @router.get(
     "/search",
     response_model=list[EventResponse],
@@ -70,6 +72,8 @@ def search_events(
     name: str | None = Query(default=None, min_length=1),
     venue: str | None = Query(default=None, min_length=1),
     category: EventCategory | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
@@ -83,6 +87,12 @@ def search_events(
     elif category is not None:
         events = service.search_events_by_category(category.value)
 
+    elif date_from is not None or date_to is not None:
+        events = service.search_events_by_date_range(
+            date_from=date_from,
+            date_to=date_to,
+        )
+
     else:
         events = []
 
@@ -90,3 +100,5 @@ def search_events(
         EventResponse.model_validate(event)
         for event in events
     ]
+
+    

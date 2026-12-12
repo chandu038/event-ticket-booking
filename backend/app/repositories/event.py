@@ -103,3 +103,21 @@ class EventRepository:
         )
 
         return list(self.db.scalars(statement).all())
+    def search_by_date_range(
+        self,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = select(Event).where(Event.date_time > now)
+
+        if date_from is not None:
+            statement = statement.where(Event.date_time >= date_from)
+
+        if date_to is not None:
+            statement = statement.where(Event.date_time <= date_to)
+
+        statement = statement.order_by(Event.date_time.asc())
+
+        return list(self.db.scalars(statement).all())
