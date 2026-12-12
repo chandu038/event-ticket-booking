@@ -194,3 +194,74 @@ def test_customer_cannot_cancel_another_users_booking(client, db_session):
     # No seats were restored.
     db_session.refresh(event)
     assert event.available_seats == 98
+
+def test_customer_cannot_cancel_booking_twice(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_DOUBLE_CANCEL_001",
+        name="Double Cancellation Test",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Double Cancel Customer",
+            "email": "doublecancel@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "doublecancel@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    booking_response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 2},
+        headers=headers,
+    )
+    assert booking_response.status_code == 201
+
+    booking_id = booking_response.json()["id"]
+
+    # First cancellation succeeds
+    first_response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+
+    assert first_response.status_code == 200
+    assert first_response.json()["status"] == "cancelled"
+
+    db_session.refresh(event)
+    assert event.available_seats == 100
+
+    # Second cancellation must be rejected
+    second_response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+
+    assert second_response.status_code == 400
+    assert second_response.json()["detail"] == "Booking already cancelled"
+
+    # Seats must not increase beyond original capacity
+    db_session.refresh(event)
+    assert event.available_seats == 100
+
