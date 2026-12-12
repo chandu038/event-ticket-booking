@@ -21,3 +21,12 @@ class BookingService:
         )
     def get_my_bookings(self, user_id: int) -> list[Booking]:
         return self.booking_repository.get_user_bookings(user_id)
+    def cancel_booking(
+        self,
+        booking_id: int,
+        user_id: int,
+    ) -> Booking:
+        return self.booking_repository.cancel_booking(
+            booking_id=booking_id,
+            user_id=user_id,
+        )

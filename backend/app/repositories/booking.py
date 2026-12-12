@@ -61,3 +61,27 @@ class BookingRepository:
         )
 
         return list(self.db.scalars(statement).all())
+    def cancel_booking(self, booking_id: int, user_id: int) -> Booking:
+        booking = self.db.get(Booking, booking_id, with_for_update=True)
+
+        if booking is None or booking.user_id != user_id:
+            raise LookupError("Booking not found")
+
+        if booking.status == "cancelled":
+            raise ValueError("Booking already cancelled")
+
+        event = self.db.get(Event, booking.event_id, with_for_update=True)
+
+        if event is None:
+            raise LookupError("Event not found")
+
+        if event.date_time <= datetime.now(timezone.utc):
+            raise ValueError("Cannot cancel a booking after the event starts")
+
+        booking.status = "cancelled"
+        event.available_seats += booking.ticket_count
+
+        self.db.commit()
+        self.db.refresh(booking)
+
+        return booking
