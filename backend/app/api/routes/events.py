@@ -9,6 +9,7 @@ from app.schemas.event import EventCreate, EventResponse
 from app.services.event import EventService
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.exceptions import DuplicateEventCodeError
+from app.api.dependencies import get_current_user, require_admin
 
 
 router = APIRouter(
@@ -44,3 +45,18 @@ def create_event(
         ) from exc
 
     return EventResponse.model_validate(event)
+@router.get(
+    "",
+    response_model=list[EventResponse],
+    status_code=status.HTTP_200_OK,
+)
+def list_upcoming_events(
+    current_user: User = Depends(get_current_user),
+    service: EventService = Depends(get_event_service),
+) -> list[EventResponse]:
+    events = service.get_upcoming_events()
+
+    return [
+        EventResponse.model_validate(event)
+        for event in events
+    ]

@@ -17,3 +17,5 @@ class EventService:
             ticket_price=data.ticket_price,
             total_seats=data.total_seats,
         )
+    def get_upcoming_events(self) -> list[Event]:
+        return self.event_repository.get_upcoming_events()

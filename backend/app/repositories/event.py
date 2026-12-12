@@ -5,6 +5,8 @@ from psycopg.errors import UniqueViolation
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import DuplicateEventCodeError
+from datetime import datetime, timezone
+from sqlalchemy import select
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -50,3 +52,15 @@ class EventRepository:
         self.db.refresh(event)
 
         return event
+    def get_upcoming_events(self) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = (
+            select(Event)
+            .where(Event.date_time > now)
+            .order_by(Event.date_time.asc())
+        )
+
+        return list(
+            self.db.scalars(statement).all()
+    )
