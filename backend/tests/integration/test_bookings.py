@@ -665,3 +665,29 @@ def test_customers_can_only_view_their_own_bookings(client, db_session):
     # Five seats were booked altogether.
     db_session.refresh(event)
     assert event.available_seats == 95
+
+@pytest.mark.parametrize(
+    "method,endpoint",
+    [
+        ("POST", "/api/events/999999/book"),
+        ("GET", "/api/bookings/me"),
+        ("POST", "/api/bookings/999999/cancel"),
+    ],
+)
+def test_unauthenticated_users_cannot_access_booking_endpoints(
+    client, method, endpoint
+):
+    if method == "POST" and endpoint.endswith("/book"):
+        response = client.post(
+            endpoint,
+            json={"tickets": 2},
+        )
+
+    elif method == "POST":
+        response = client.post(endpoint)
+
+    else:
+        response = client.get(endpoint)
+
+    assert response.status_code == 401
+
