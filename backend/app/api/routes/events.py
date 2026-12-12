@@ -85,7 +85,7 @@ def search_events(
     and min_price > max_price
 ):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="min_price must be less than or equal to max_price",
         )
     events = service.search_events(
@@ -101,3 +101,36 @@ def search_events(
         EventResponse.model_validate(event)
         for event in events
     ]
+@router.put(
+    "/{event_id}",
+    response_model=EventResponse,
+    status_code=status.HTTP_200_OK,
+)
+def update_event(
+    event_id: int,
+    data: EventCreate,
+    current_user: User = Depends(require_admin),
+    service: EventService = Depends(get_event_service),
+) -> EventResponse:
+    try:
+        event = service.update_event(event_id, data)
+
+    except DuplicateEventCodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event code already exists",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found",
+        )
+
+    return EventResponse.model_validate(event)

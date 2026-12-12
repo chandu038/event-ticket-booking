@@ -8,6 +8,7 @@ from app.core.exceptions import DuplicateEventCodeError
 from datetime import datetime, timezone
 from sqlalchemy import select
 from decimal import Decimal
+from app.schemas.event import EventCreate
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -196,3 +197,44 @@ class EventRepository:
         statement = statement.order_by(Event.date_time.asc())
 
         return list(self.db.scalars(statement).all())
+    def update(self, event_id: int, data: EventCreate) -> Event | None:
+        event = self.db.get(Event, event_id)
+
+        if event is None:
+            return None
+
+        booked_seats = event.total_seats - event.available_seats
+
+        if data.total_seats < booked_seats:
+            raise ValueError(
+                "Total seats cannot be less than already booked seats"
+            )
+
+        event.code = data.code
+        event.name = data.name
+        event.venue = data.venue
+        event.category = data.category.value
+        event.date_time = data.date_time
+        event.ticket_price = data.ticket_price
+
+        event.total_seats = data.total_seats
+        event.available_seats = data.total_seats - booked_seats
+
+        try:
+            self.db.commit()
+
+        except IntegrityError as exc:
+            self.db.rollback()
+
+            if (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name == "events_code_key"
+            ):
+                raise DuplicateEventCodeError(
+                    "Event code already exists"
+                ) from exc
+
+            raise
+
+        self.db.refresh(event)
+        return event

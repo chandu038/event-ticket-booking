@@ -62,3 +62,9 @@ class EventService:
             min_price=min_price,
             max_price=max_price,
     )
+    def update_event(
+        self,
+        event_id: int,
+        data: EventCreate,
+    ) -> Event | None:
+        return self.event_repository.update(event_id, data)
