@@ -949,3 +949,63 @@ def test_search_rejects_reversed_price_range(client):
     assert response.json()["detail"] == (
         "min_price must be less than or equal to max_price"
     )
+def test_admin_can_update_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_UPDATE_001",
+        name="Old Event Name",
+        venue="Old Venue",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    admin_service = AdminService(UserRepository(db_session))
+
+    admin_service.create_admin(
+        UserRegister(
+            name="Update Admin",
+            email="updateadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "updateadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    response = client.put(
+        f"/api/events/{event.id}",
+        json={
+            "code": "EVT_UPDATE_001",
+            "name": "Updated Event Name",
+            "venue": "New Venue",
+            "category": "concert",
+            "date_time": (
+                datetime.now(timezone.utc) + timedelta(days=30)
+            ).isoformat(),
+            "ticket_price": "799.00",
+            "total_seats": 100,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated Event Name"
+    assert response.json()["venue"] == "New Venue"
+    assert response.json()["ticket_price"] == "799.00"
