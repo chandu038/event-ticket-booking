@@ -1069,3 +1069,56 @@ def test_admin_can_delete_event(client, db_session):
     deleted_event = db_session.get(Event, event_id)
 
     assert deleted_event is None
+def test_admin_can_add_seats_to_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_SEATS_001",
+        name="Concert With Extra Seats",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    admin_service = AdminService(UserRepository(db_session))
+    admin_service.create_admin(
+        UserRegister(
+            name="Seats Admin",
+            email="seatsadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "seatsadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+
+    response = client.post(
+        f"/api/events/{event.id}/add-seats",
+        json={"seats": 50},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["total_seats"] == 150
+    assert data["available_seats"] == 150
+
+    db_session.refresh(event)
+    assert event.total_seats == 150
+    assert event.available_seats == 150
