@@ -2,7 +2,7 @@ from app.models.event import Event
 from app.repositories.event import EventRepository
 from app.schemas.event import EventCreate
 from datetime import datetime
-
+from decimal import Decimal
 class EventService:
     def __init__(self, event_repository: EventRepository):
         self.event_repository = event_repository
@@ -34,3 +34,12 @@ class EventService:
             date_from=date_from,
             date_to=date_to,
         )
+    def search_events_by_price_range(
+        self,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        return self.event_repository.search_by_price_range(
+            min_price=min_price,
+            max_price=max_price,
+    )

@@ -12,7 +12,7 @@ from app.core.exceptions import DuplicateEventCodeError
 from app.api.dependencies import get_current_user, require_admin
 from app.schemas.event import EventCategory
 from datetime import datetime
-
+from decimal import Decimal
 
 router = APIRouter(
     prefix="/api/events",
@@ -74,6 +74,8 @@ def search_events(
     category: EventCategory | None = Query(default=None),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
+    min_price: Decimal | None = Query(default=None, ge=0),
+    max_price: Decimal | None = Query(default=None, ge=0),
     current_user: User = Depends(get_current_user),
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
@@ -93,6 +95,12 @@ def search_events(
             date_to=date_to,
         )
 
+    elif min_price is not None or max_price is not None:
+        events = service.search_events_by_price_range(
+            min_price=min_price,
+            max_price=max_price,
+        )
+
     else:
         events = []
 
@@ -100,5 +108,3 @@ def search_events(
         EventResponse.model_validate(event)
         for event in events
     ]
-
-    

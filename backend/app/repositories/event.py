@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.exceptions import DuplicateEventCodeError
 from datetime import datetime, timezone
 from sqlalchemy import select
+from decimal import Decimal
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -117,6 +118,28 @@ class EventRepository:
 
         if date_to is not None:
             statement = statement.where(Event.date_time <= date_to)
+
+        statement = statement.order_by(Event.date_time.asc())
+
+        return list(self.db.scalars(statement).all())
+    def search_by_price_range(
+        self,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = select(Event).where(Event.date_time > now)
+
+        if min_price is not None:
+            statement = statement.where(
+                Event.ticket_price >= min_price
+            )
+
+        if max_price is not None:
+            statement = statement.where(
+                Event.ticket_price <= max_price
+            )
 
         statement = statement.order_by(Event.date_time.asc())
 
