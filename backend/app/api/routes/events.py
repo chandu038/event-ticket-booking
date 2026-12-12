@@ -66,11 +66,20 @@ def list_upcoming_events(
     status_code=status.HTTP_200_OK,
 )
 def search_events(
-    name: str = Query(min_length=1),
+    name: str | None = Query(default=None, min_length=1),
+    venue: str | None = Query(default=None, min_length=1),
     current_user: User = Depends(get_current_user),
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
-    events = service.search_events_by_name(name)
+
+    if name is not None:
+        events = service.search_events_by_name(name)
+
+    elif venue is not None:
+        events = service.search_events_by_venue(venue)
+
+    else:
+        events = []
 
     return [
         EventResponse.model_validate(event)

@@ -583,7 +583,6 @@ def test_authenticated_user_can_search_events_by_venue(
         params={"venue": "hyderabad"},
         headers={"Authorization": f"Bearer {token}"},
     )
-
     assert response.status_code == 200
 
     events = response.json()
