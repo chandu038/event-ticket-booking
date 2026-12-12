@@ -1352,3 +1352,66 @@ def test_admin_cannot_update_event_with_duplicate_code(client, db_session):
 
     assert unchanged_event is not None
     assert unchanged_event.code == "EVT_DUP_UPDATE_002"
+
+def test_customer_cannot_update_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    event = repository.create(
+        code="EVT_UPDATE_AUTH_001",
+        name="Protected Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Unauthorized Update Customer",
+            "email": "updateauthcustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "updateauthcustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.put(
+        f"/api/events/{event.id}",
+        json={
+            "code": "EVT_UPDATE_AUTH_001",
+            "name": "Unauthorized Name Change",
+            "venue": "Hyderabad Stadium",
+            "category": "concert",
+            "date_time": future_date.isoformat(),
+            "ticket_price": "500.00",
+            "total_seats": 100,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+    # The event must remain unchanged.
+    db_session.refresh(event)
+    assert event.name == "Protected Concert"
