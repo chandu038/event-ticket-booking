@@ -1176,3 +1176,101 @@ def test_customer_can_book_tickets(client, db_session):
 
     db_session.refresh(event)
     assert event.available_seats == 98
+
+def test_admin_cannot_delete_event_with_bookings(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+    from app.models.event import Event
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_BOOKED_DELETE_001",
+        name="Booked Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+    event_id = event.id
+
+    # Create customer and book tickets.
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Booked Event Customer",
+            "email": "bookeddelete@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "bookeddelete@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    customer_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    booking_response = client.post(
+        f"/api/events/{event_id}/book",
+        json={"ticket_count": 2},
+        headers=customer_headers,
+    )
+    assert booking_response.status_code == 201
+
+    # Create administrator.
+    admin_service = AdminService(UserRepository(db_session))
+    admin_service.create_admin(
+        UserRegister(
+            name="Booked Event Admin",
+            email="bookedadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    admin_login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "bookedadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert admin_login.status_code == 200
+
+    admin_headers = {
+        "Authorization": f"Bearer {admin_login.json()['access_token']}"
+    }
+
+    # Administrator attempts to delete a booked event.
+    response = client.delete(
+        f"/api/events/{event_id}",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Cannot delete an event with existing bookings"
+    )
+
+    # Verify event remains in database.
+    db_session.expire_all()
+    assert db_session.get(Event, event_id) is not None
+
+    # Verify customer booking remains accessible.
+    bookings_response = client.get(
+        "/api/bookings/me",
+        headers=customer_headers,
+    )
+    assert bookings_response.status_code == 200
+    assert len(bookings_response.json()) == 1
+    assert bookings_response.json()[0]["status"] == "confirmed"
