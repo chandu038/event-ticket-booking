@@ -590,3 +590,77 @@ def test_authenticated_user_can_search_events_by_venue(
     assert len(events) == 1
     assert events[0]["code"] == "EVT_VENUE_001"
     assert events[0]["venue"] == "Hyderabad Auditorium"
+def test_authenticated_user_can_search_events_by_category(
+    client, db_session
+):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    # Create a concert event
+    repository.create(
+        code="EVT_CAT_001",
+        name="Hyderabad Music Festival",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    # Create a conference event
+    repository.create(
+        code="EVT_CAT_002",
+        name="Technology Conference",
+        venue="Convention Centre",
+        category="conference",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    # Register customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Category Customer",
+            "email": "category@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    # Login customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "category@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Search by category
+    response = client.get(
+        "/api/events/search",
+        params={"category": "concert"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert isinstance(events, list)
+    assert len(events) == 1
+
+    assert events[0]["code"] == "EVT_CAT_001"
+    assert events[0]["category"] == "concert"
