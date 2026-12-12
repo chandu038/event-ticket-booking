@@ -1469,3 +1469,57 @@ def test_customer_cannot_delete_event(client, db_session):
     # Verify the event still exists in PostgreSQL.
     db_session.expire_all()
     assert db_session.get(Event, event_id) is not None
+
+def test_customer_cannot_add_seats_to_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_ADD_SEATS_AUTH_001",
+        name="Protected Seats Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Seats Security Customer",
+            "email": "seatssecurity@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "seatssecurity@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.post(
+        f"/api/events/{event.id}/add-seats",
+        json={"seats": 50},
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+    # A customer must not modify seat inventory.
+    db_session.refresh(event)
+
+    assert event.total_seats == 100
+    assert event.available_seats == 100
