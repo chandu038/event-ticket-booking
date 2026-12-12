@@ -909,3 +909,43 @@ def test_authenticated_user_can_search_events_with_combined_filters(
     events = response.json()
     assert len(events) == 1
     assert events[0]["code"] == "EVT_COMBINED_001"
+def test_search_rejects_reversed_price_range(client):
+    # Register customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Price Validation Customer",
+            "email": "pricevalidation@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    # Login
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "pricevalidation@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Minimum price exceeds maximum price
+    response = client.get(
+        "/api/events/search",
+        params={
+            "min_price": "1500",
+            "max_price": "500",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "min_price must be less than or equal to max_price"
+    )
