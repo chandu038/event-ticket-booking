@@ -19,3 +19,5 @@ class EventService:
         )
     def get_upcoming_events(self) -> list[Event]:
         return self.event_repository.get_upcoming_events()
+    def search_events_by_name(self, name: str) -> list[Event]:
+        return self.event_repository.search_by_name(name)

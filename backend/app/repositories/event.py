@@ -64,3 +64,16 @@ class EventRepository:
         return list(
             self.db.scalars(statement).all()
     )
+    def search_by_name(self, name: str) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = (
+            select(Event)
+            .where(
+                Event.date_time > now,
+                Event.name.ilike(f"%{name}%"),
+            )
+            .order_by(Event.date_time.asc())
+        )
+
+        return list(self.db.scalars(statement).all())

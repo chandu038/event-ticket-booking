@@ -7,7 +7,7 @@ from app.models.user import User
 from app.repositories.event import EventRepository
 from app.schemas.event import EventCreate, EventResponse
 from app.services.event import EventService
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.exceptions import DuplicateEventCodeError
 from app.api.dependencies import get_current_user, require_admin
 
@@ -55,6 +55,22 @@ def list_upcoming_events(
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
     events = service.get_upcoming_events()
+
+    return [
+        EventResponse.model_validate(event)
+        for event in events
+    ]
+@router.get(
+    "/search",
+    response_model=list[EventResponse],
+    status_code=status.HTTP_200_OK,
+)
+def search_events(
+    name: str = Query(min_length=1),
+    current_user: User = Depends(get_current_user),
+    service: EventService = Depends(get_event_service),
+) -> list[EventResponse]:
+    events = service.search_events_by_name(name)
 
     return [
         EventResponse.model_validate(event)
