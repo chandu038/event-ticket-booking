@@ -454,3 +454,75 @@ def test_upcoming_events_are_sorted_by_date(client, db_session):
         "EVT_MIDDLE",
         "EVT_LATE",
     ]
+def test_authenticated_user_can_search_events_by_name(
+    client, db_session
+):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    # Create two events
+    repository.create(
+        code="EVT_SEARCH_001",
+        name="Hyderabad Music Festival",
+        venue="City Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    repository.create(
+        code="EVT_SEARCH_002",
+        name="Technology Conference",
+        venue="Convention Centre",
+        category="conference",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    # Register customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Search Customer",
+            "email": "search@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    # Login customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "search@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Search using a partial event name
+    response = client.get(
+        "/api/events/search",
+        params={"name": "music"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert isinstance(events, list)
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT_SEARCH_001"
+    assert events[0]["name"] == "Hyderabad Music Festival"
