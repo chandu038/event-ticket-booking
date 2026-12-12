@@ -57,3 +57,67 @@ def test_customer_can_view_own_bookings(client, db_session):
     assert bookings[0]["id"] == booking_response.json()["id"]
     assert bookings[0]["ticket_count"] == 2
     assert bookings[0]["status"] == "confirmed"
+
+def test_customer_can_cancel_booking_and_restore_seats(client, db_session):
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_CANCEL_001",
+        name="Concert Cancellation Test",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Cancellation Customer",
+            "email": "cancelcustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "cancelcustomer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Book 2 tickets
+    booking_response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 2},
+        headers=headers,
+    )
+    assert booking_response.status_code == 201
+
+    booking_id = booking_response.json()["id"]
+
+    db_session.refresh(event)
+    assert event.available_seats == 98
+
+    # Cancel booking
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+
+    # Confirm that seats are restored
+    db_session.refresh(event)
+    assert event.available_seats == 100
+
