@@ -138,6 +138,7 @@ def update_event(
 
     return EventResponse.model_validate(event)
 
+
 @router.delete(
     "/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -147,8 +148,14 @@ def delete_event(
     current_user: User = Depends(require_admin),
     service: EventService = Depends(get_event_service),
 ) -> None:
+    try:
+        deleted = service.delete_event(event_id)
 
-    deleted = service.delete_event(event_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
     if not deleted:
         raise HTTPException(

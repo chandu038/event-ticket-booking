@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from decimal import Decimal
 from app.schemas.event import EventCreate
+from sqlalchemy import select
+from app.models.booking import Booking
 
 class EventRepository:
     def __init__(self, db: Session):
@@ -240,10 +242,24 @@ class EventRepository:
         return event
     
     def delete(self, event_id: int) -> bool:
-        event = self.db.get(Event, event_id)
+    # Lock the event while checking its bookings.
+        event = self.db.get(Event, event_id, with_for_update=True)
 
         if event is None:
             return False
+
+        # Reject deletion if any booking exists,
+        # including previously cancelled bookings.
+        existing_booking = self.db.scalar(
+            select(Booking.id)
+            .where(Booking.event_id == event_id)
+            .limit(1)
+        )
+
+        if existing_booking is not None:
+            raise ValueError(
+                "Cannot delete an event with existing bookings"
+            )
 
         self.db.delete(event)
         self.db.commit()
