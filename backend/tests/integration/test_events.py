@@ -743,3 +743,90 @@ def test_authenticated_user_can_search_events_by_date_range(
     assert isinstance(events, list)
     assert len(events) == 1
     assert events[0]["code"] == "EVT_DATE_001"
+def test_authenticated_user_can_search_events_by_price_range(
+    client, db_session
+):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    # Event below price range
+    repository.create(
+        code="EVT_PRICE_001",
+        name="Budget Concert",
+        venue="City Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("299.00"),
+        total_seats=100,
+    )
+
+    # Event within price range
+    repository.create(
+        code="EVT_PRICE_002",
+        name="Technology Conference",
+        venue="Convention Centre",
+        category="conference",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    # Event above price range
+    repository.create(
+        code="EVT_PRICE_003",
+        name="Premium Music Festival",
+        venue="Grand Arena",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("1999.00"),
+        total_seats=150,
+    )
+
+    # Register customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Price Customer",
+            "email": "price@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert registration.status_code == 201
+
+    # Login customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "price@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Search between 500 and 1500
+    response = client.get(
+        "/api/events/search",
+        params={
+            "min_price": "500",
+            "max_price": "1500",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert isinstance(events, list)
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT_PRICE_002"
+    assert events[0]["ticket_price"] == "999.00"
