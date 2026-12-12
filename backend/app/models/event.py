@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-
+from app.db.base import Base
 from sqlalchemy import (
     CheckConstraint,
     DateTime,

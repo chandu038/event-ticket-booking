@@ -1,0 +1,56 @@
+
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from app.models.booking import Booking
+from app.models.event import Event
+
+
+class BookingRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create_booking(
+        self,
+        user_id: int,
+        event_id: int,
+        ticket_count: int,
+    ) -> Booking:
+        if ticket_count < 1:
+            raise ValueError("Ticket count must be at least 1")
+
+        # Lock the event row while checking and updating seats.
+        event = self.db.get(Event, event_id, with_for_update=True)
+
+        if event is None:
+            raise LookupError("Event not found")
+
+        if event.date_time <= datetime.now(timezone.utc):
+            raise ValueError("Cannot book an event that has started")
+
+        if event.available_seats < ticket_count:
+            raise ValueError("Not enough available seats")
+
+        # Capture the ticket price at booking time.
+        total_price = Decimal(str(event.ticket_price)) * ticket_count
+
+        event.available_seats -= ticket_count
+
+        booking = Booking(
+            user_id=user_id,
+            event_id=event_id,
+            ticket_count=ticket_count,
+            total_price=total_price,
+            status="confirmed",
+        )
+
+        self.db.add(booking)
+
+        # Save booking and seat deduction in one transaction.
+        self.db.commit()
+        self.db.refresh(booking)
+
+        return booking

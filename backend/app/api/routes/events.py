@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
-
+from app.schemas.booking import BookingCreate, BookingResponse
 from app.api.dependencies import require_admin
 from app.db.session import get_db
 from app.models.user import User
@@ -14,7 +14,9 @@ from app.schemas.event import EventCategory
 from datetime import datetime
 from decimal import Decimal
 from app.schemas.event import AddSeatsRequest
-
+from sqlalchemy.orm import Session
+from app.repositories.booking import BookingRepository
+from app.services.booking import BookingService
 router = APIRouter(
     prefix="/api/events",
     tags=["Events"],
@@ -174,3 +176,42 @@ def add_seats(
         )
 
     return EventResponse.model_validate(event)
+
+def get_booking_service(
+    db: Session = Depends(get_db),
+) -> BookingService:
+    repository = BookingRepository(db)
+    return BookingService(repository)
+
+@router.post(
+    "/{event_id}/book",
+    response_model=BookingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def book_tickets(
+    event_id: int,
+    data: BookingCreate,
+    current_user: User = Depends(get_current_user),
+    service: BookingService = Depends(get_booking_service),
+) -> BookingResponse:
+
+    try:
+        booking = service.book_tickets(
+            user_id=current_user.id,
+            event_id=event_id,
+            ticket_count=data.ticket_count,
+        )
+
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return BookingResponse.model_validate(booking)
