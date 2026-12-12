@@ -144,3 +144,55 @@ class EventRepository:
         statement = statement.order_by(Event.date_time.asc())
 
         return list(self.db.scalars(statement).all())
+    def search_events(
+        self,
+        name: str | None = None,
+        venue: str | None = None,
+        category: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = select(Event).where(Event.date_time > now)
+
+        if name is not None:
+            statement = statement.where(
+                Event.name.ilike(f"%{name}%")
+            )
+
+        if venue is not None:
+            statement = statement.where(
+                Event.venue.ilike(f"%{venue}%")
+            )
+
+        if category is not None:
+            statement = statement.where(
+                Event.category == category
+            )
+
+        if date_from is not None:
+            statement = statement.where(
+                Event.date_time >= date_from
+            )
+
+        if date_to is not None:
+            statement = statement.where(
+                Event.date_time <= date_to
+            )
+
+        if min_price is not None:
+            statement = statement.where(
+                Event.ticket_price >= min_price
+            )
+
+        if max_price is not None:
+            statement = statement.where(
+                Event.ticket_price <= max_price
+            )
+
+        statement = statement.order_by(Event.date_time.asc())
+
+        return list(self.db.scalars(statement).all())

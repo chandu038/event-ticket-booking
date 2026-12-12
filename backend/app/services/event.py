@@ -43,3 +43,22 @@ class EventService:
             min_price=min_price,
             max_price=max_price,
     )
+    def search_events(
+        self,
+        name: str | None = None,
+        venue: str | None = None,
+        category: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        return self.event_repository.search_events(
+            name=name,
+            venue=venue,
+            category=category,
+            date_from=date_from,
+            date_to=date_to,
+            min_price=min_price,
+            max_price=max_price,
+    )

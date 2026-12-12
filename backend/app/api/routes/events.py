@@ -80,29 +80,15 @@ def search_events(
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
 
-    if name is not None:
-        events = service.search_events_by_name(name)
-
-    elif venue is not None:
-        events = service.search_events_by_venue(venue)
-
-    elif category is not None:
-        events = service.search_events_by_category(category.value)
-
-    elif date_from is not None or date_to is not None:
-        events = service.search_events_by_date_range(
-            date_from=date_from,
-            date_to=date_to,
-        )
-
-    elif min_price is not None or max_price is not None:
-        events = service.search_events_by_price_range(
-            min_price=min_price,
-            max_price=max_price,
-        )
-
-    else:
-        events = []
+    events = service.search_events(
+        name=name,
+        venue=venue,
+        category=category.value if category is not None else None,
+        date_from=date_from,
+        date_to=date_to,
+        min_price=min_price,
+        max_price=max_price,
+    )
 
     return [
         EventResponse.model_validate(event)
