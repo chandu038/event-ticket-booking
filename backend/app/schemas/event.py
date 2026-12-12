@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
+from pydantic import BaseModel, Field
 
 class EventCategory(str, Enum):
     concert = "concert"
@@ -41,3 +41,6 @@ class EventResponse(BaseModel):
     available_seats: int
 
     model_config = ConfigDict(from_attributes=True)
+    
+class AddSeatsRequest(BaseModel):
+    seats: int = Field(gt=0)

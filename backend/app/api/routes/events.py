@@ -13,6 +13,7 @@ from app.api.dependencies import get_current_user, require_admin
 from app.schemas.event import EventCategory
 from datetime import datetime
 from decimal import Decimal
+from app.schemas.event import AddSeatsRequest
 
 router = APIRouter(
     prefix="/api/events",
@@ -152,3 +153,24 @@ def delete_event(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found",
         )
+@router.post(
+    "/{event_id}/add-seats",
+    response_model=EventResponse,
+    status_code=status.HTTP_200_OK,
+)
+def add_seats(
+    event_id: int,
+    data: AddSeatsRequest,
+    current_user: User = Depends(require_admin),
+    service: EventService = Depends(get_event_service),
+) -> EventResponse:
+
+    event = service.add_seats(event_id, data.seats)
+
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found",
+        )
+
+    return EventResponse.model_validate(event)

@@ -249,3 +249,17 @@ class EventRepository:
         self.db.commit()
 
         return True
+    
+    def add_seats(self, event_id: int, seats: int) -> Event | None:
+        event = self.db.get(Event, event_id)
+
+        if event is None:
+            return None
+
+        event.total_seats += seats
+        event.available_seats += seats
+
+        self.db.commit()
+        self.db.refresh(event)
+
+        return event
