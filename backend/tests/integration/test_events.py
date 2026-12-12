@@ -1274,3 +1274,81 @@ def test_admin_cannot_delete_event_with_bookings(client, db_session):
     assert bookings_response.status_code == 200
     assert len(bookings_response.json()) == 1
     assert bookings_response.json()[0]["status"] == "confirmed"
+
+def test_admin_cannot_update_event_with_duplicate_code(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    # Create two events with different codes.
+    first_event = repository.create(
+        code="EVT_DUP_UPDATE_001",
+        name="First Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    second_event = repository.create(
+        code="EVT_DUP_UPDATE_002",
+        name="Second Concert",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("700.00"),
+        total_seats=150,
+    )
+
+    # Create and authenticate administrator.
+    admin_service = AdminService(UserRepository(db_session))
+    admin_service.create_admin(
+        UserRegister(
+            name="Duplicate Update Admin",
+            email="duplicateupdateadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "duplicateupdateadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    # Attempt to give the second event the first event's code.
+    response = client.put(
+        f"/api/events/{second_event.id}",
+        json={
+            "code": first_event.code,
+            "name": "Updated Second Concert",
+            "venue": "Hyderabad Auditorium",
+            "category": "concert",
+            "date_time": future_date.isoformat(),
+            "ticket_price": "700.00",
+            "total_seats": 150,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Event code already exists"
+
+    # Verify the original event code was preserved.
+    db_session.expire_all()
+    unchanged_event = db_session.get(Event, second_event.id)
+
+    assert unchanged_event is not None
+    assert unchanged_event.code == "EVT_DUP_UPDATE_002"
