@@ -79,7 +79,15 @@ def search_events(
     current_user: User = Depends(get_current_user),
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
-
+    if (
+    min_price is not None
+    and max_price is not None
+    and min_price > max_price
+):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="min_price must be less than or equal to max_price",
+        )
     events = service.search_events(
         name=name,
         venue=venue,
@@ -89,7 +97,6 @@ def search_events(
         min_price=min_price,
         max_price=max_price,
     )
-
     return [
         EventResponse.model_validate(event)
         for event in events
