@@ -331,13 +331,9 @@ class EventRepository:
         return event
 
     
+    
     def delete(self, event_id: int) -> bool:
-        """
-        Permanently delete an event regardless of
-        its start time, end time, or status.
-
-        Also delete associated booking records.
-        """
+        """Permanently delete an event and its bookings."""
 
         event = self.db.get(
             Event,
@@ -360,6 +356,7 @@ class EventRepository:
         self.db.commit()
 
         return True
+
 
     
     def remove(self, event_id: int) -> bool:

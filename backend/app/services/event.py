@@ -104,7 +104,7 @@ class EventService:
 
     
     def delete_event(self, event_id: int) -> bool:
-        return self.event_repository.remove(event_id)
+        return self.event_repository.delete(event_id)
 
 
     def add_seats(

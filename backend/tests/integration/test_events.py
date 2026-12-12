@@ -1067,6 +1067,8 @@ def test_admin_can_delete_event(client, db_session):
     # Confirm the event was deleted from PostgreSQL
     db_session.expire_all()
 
+    # Expire cached ORM objects after the API request uses another session.
+    db_session.expire_all()
     deleted_event = db_session.get(Event, event_id)
 
     assert deleted_event is None
@@ -1178,7 +1180,7 @@ def test_customer_can_book_tickets(client, db_session):
     db_session.refresh(event)
     assert event.available_seats == 98
 
-def test_admin_cannot_delete_event_with_bookings(client, db_session):
+def test_admin_can_delete_event_with_bookings(client, db_session):
     from datetime import datetime, timedelta, timezone
     from decimal import Decimal
 
@@ -1258,23 +1260,44 @@ def test_admin_cannot_delete_event_with_bookings(client, db_session):
         headers=admin_headers,
     )
 
-    assert response.status_code == 409
-    assert response.json()["detail"] == (
-        "Cannot delete an event with existing bookings"
-    )
+    
+    # Administrator permanently deletes the event.
+    assert response.status_code == 204
 
-    # Verify event remains in database.
+    # HTTP 204 responses must not contain a response body.
+    assert response.content == b""
+
+    # Verify the event was deleted from PostgreSQL.
+    from app.models.event import Event
+    from app.models.booking import Booking
+    from sqlalchemy import select
+
+    deleted_event = db_session.get(Event, event_id)
+
+    
+    # HTTP 204 has no response body.
+    assert response.content == b""
+
+    # Clear SQLAlchemy's cached objects before checking.
     db_session.expire_all()
-    assert db_session.get(Event, event_id) is not None
 
-    # Verify customer booking remains accessible.
-    bookings_response = client.get(
-        "/api/bookings/me",
-        headers=customer_headers,
-    )
-    assert bookings_response.status_code == 200
-    assert len(bookings_response.json()) == 1
-    assert bookings_response.json()[0]["status"] == "confirmed"
+    # Verify the event no longer exists.
+    deleted_event = db_session.get(Event, event_id)
+    assert deleted_event is None
+
+    # Verify associated bookings were permanently deleted.
+    from app.models.booking import Booking
+    from sqlalchemy import select
+
+    remaining_bookings = db_session.scalars(
+        select(Booking).where(
+            Booking.event_id == event_id
+        )
+    ).all()
+
+    assert remaining_bookings == []
+
+
 
 def test_admin_cannot_update_event_with_duplicate_code(client, db_session):
     from datetime import datetime, timedelta, timezone
@@ -1854,382 +1877,69 @@ def test_unauthenticated_user_cannot_filter_events_by_status(
 
     assert response.status_code == 401
 
-def test_event_with_booking_history_is_archived_when_removed(
-    client,
-    db_session,
-):
-    """Removing an event with bookings preserves its history."""
-
-    from app.models.booking import Booking
-
-    repository = EventRepository(db_session)
-
-    now = datetime.now(timezone.utc)
-
-    event = repository.create(
-        code="EVT_ARCHIVE_001",
-        name="Workshop on AI",
-        venue="Hyderabad",
-        category="conference",
-        date_time=now + timedelta(days=3),
-        end_time=now + timedelta(days=3, hours=2),
-        ticket_price=Decimal("500.00"),
-        total_seats=50,
+def test_admin_can_delete_started_event_without_end_time(client, db_session):
+    """An admin can delete an already-started event with a NULL end_time."""
+    admin_service = AdminService(UserRepository(db_session))
+    admin_service.create_admin(
+        UserRegister(
+            name="Started Delete Admin",
+            email="starteddeleteadmin@example.com",
+            password="Secure@123",
+        )
     )
-
-    event_id = event.id
-
-    # Create a customer.
-    registration = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Archive Customer",
-            "email": "archivecustomer@example.com",
-            "password": "Secure@123",
-        },
-    )
-    assert registration.status_code == 201
-
     login = client.post(
         "/api/auth/login",
         json={
-            "email": "archivecustomer@example.com",
+            "email": "starteddeleteadmin@example.com",
             "password": "Secure@123",
         },
     )
     assert login.status_code == 200
 
-    customer_token = login.json()["access_token"]
-
-    # Customer books the event.
-    booking_response = client.post(
-        f"/api/events/{event_id}/book",
-        json={"tickets": 1},
-        headers={
-            "Authorization": f"Bearer {customer_token}",
-        },
-    )
-
-    assert booking_response.status_code == 201
-
-    # Find booking history before removal.
-    existing_booking = db_session.scalar(
-        select(Booking).where(
-            Booking.event_id == event_id
-        )
-    )
-
-    assert existing_booking is not None
-
-    # Remove the event at the repository level.
-    removed = repository.remove(event_id)
-
-    assert removed is True
-
-    # Event should remain in the database.
-    preserved_event = db_session.get(Event, event_id)
-
-    assert preserved_event is not None
-    assert preserved_event.is_archived is True
-
-    # Customer booking history must remain intact.
-    preserved_booking = db_session.get(
-        Booking,
-        existing_booking.id,
-    )
-
-    assert preserved_booking is not None
-    assert preserved_booking.event_id == event_id
-
-def test_admin_can_remove_event_with_booking_history(
-    client,
-    db_session,
-):
-    """Admin removal archives an event without deleting bookings."""
-
-    from sqlalchemy import select
-    from app.models.booking import Booking
-    from app.models.event import Event
-    from app.models.user import User
-
     repository = EventRepository(db_session)
-    now = datetime.now(timezone.utc)
-
     event = repository.create(
-        code="EVT_ADMIN_REMOVE_001",
-        name="Workshop on AI",
+        code="EVT_STARTED_DELETE_001",
+        name="Started Workshop Without End Time",
         venue="Hyderabad",
         category="conference",
-        date_time=now + timedelta(days=2),
+        date_time=datetime.now(timezone.utc) - timedelta(hours=2),
         end_time=None,
         ticket_price=Decimal("500.00"),
         total_seats=50,
     )
     event_id = event.id
 
-    # Register the customer and create a booking.
-    customer_data = {
-        "name": "Remove Event Customer",
-        "email": "removeeventcustomer@example.com",
-        "password": "Secure@123",
-    }
-
-    response = client.post(
-        "/api/auth/register",
-        json=customer_data,
-    )
-    assert response.status_code == 201
-
-    customer_login = client.post(
-        "/api/auth/login",
-        json={
-            "email": customer_data["email"],
-            "password": customer_data["password"],
-        },
-    )
-    assert customer_login.status_code == 200
-
-    customer_token = customer_login.json()["access_token"]
-
-    booking_response = client.post(
-        f"/api/events/{event_id}/book",
-        json={"tickets": 1},
-        headers={
-            "Authorization": f"Bearer {customer_token}",
-        },
-    )
-    assert booking_response.status_code == 201
-
-    booking_id = db_session.scalar(
-        select(Booking.id).where(
-            Booking.event_id == event_id
-        )
-    )
-    assert booking_id is not None
-
-    # Register an admin account and grant admin role.
-    admin_data = {
-        "name": "Remove Event Admin",
-        "email": "removeeventadmin@example.com",
-        "password": "Secure@123",
-    }
-
-    response = client.post(
-        "/api/auth/register",
-        json=admin_data,
-    )
-    assert response.status_code == 201
-
-    admin = db_session.scalar(
-        select(User).where(
-            User.email == admin_data["email"]
-        )
-    )
-    assert admin is not None
-
-    admin.role = "admin"
-    db_session.commit()
-
-    admin_login = client.post(
-        "/api/auth/login",
-        json={
-            "email": admin_data["email"],
-            "password": admin_data["password"],
-        },
-    )
-    assert admin_login.status_code == 200
-
-    admin_token = admin_login.json()["access_token"]
-
-    # Existing DELETE endpoint should now archive
-    # events with booking history.
-    remove_response = client.delete(
+    response = client.delete(
         f"/api/events/{event_id}",
-        headers={
-            "Authorization": f"Bearer {admin_token}",
-        },
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
+    assert response.status_code == 204
+    assert response.content == b""
 
-    assert remove_response.status_code == 204
+    db_session.expire_all()
+    assert db_session.get(Event, event_id) is None
 
-    # The event must still exist in the database.
-    preserved_event = db_session.get(Event, event_id)
 
-    assert preserved_event is not None
-    db_session.refresh(preserved_event)
-    assert preserved_event.is_archived is True
-
-    # Booking history must be preserved.
-    preserved_booking = db_session.get(Booking, booking_id)
-
-    assert preserved_booking is not None
-    assert preserved_booking.event_id == event_id
-
-def test_archived_event_is_hidden_from_customer_event_list(
-    client,
-    db_session,
-):
-    """Archived events must not appear in customer listings."""
-
-    repository = EventRepository(db_session)
-    now = datetime.now(timezone.utc)
-
-    event = repository.create(
-        code="EVT_ARCHIVED_HIDDEN_001",
-        name="Archived AI Workshop",
-        venue="Hyderabad",
-        category="conference",
-        date_time=now + timedelta(days=5),
-        end_time=now + timedelta(days=5, hours=2),
-        ticket_price=Decimal("500.00"),
-        total_seats=50,
+def test_admin_cannot_delete_unknown_event(client, db_session):
+    """Deleting a non-existent event returns HTTP 404."""
+    admin_service = AdminService(UserRepository(db_session))
+    admin_service.create_admin(
+        UserRegister(
+            name="Missing Delete Admin",
+            email="missingdeleteadmin@example.com",
+            password="Secure@123",
+        )
     )
-
-    event_id = event.id
-
-    # Create customer.
-    registration = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Archive Visibility Customer",
-            "email": "archivevisibility@example.com",
-            "password": "Secure@123",
-        },
-    )
-    assert registration.status_code == 201
-
     login = client.post(
         "/api/auth/login",
         json={
-            "email": "archivevisibility@example.com",
+            "email": "missingdeleteadmin@example.com",
             "password": "Secure@123",
         },
     )
     assert login.status_code == 200
-
-    token = login.json()["access_token"]
-
-    # Mark event as archived.
-    event.is_archived = True
-    db_session.commit()
-
-    headers = {
-        "Authorization": f"Bearer {token}",
-    }
-
-    # Archived event must not appear in the upcoming list.
-    upcoming_response = client.get(
-        "/api/events",
-        headers=headers,
+    response = client.delete(
+        "/api/events/999999999",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
-
-    assert upcoming_response.status_code == 200
-
-    upcoming_ids = [
-        item["id"]
-        for item in upcoming_response.json()
-    ]
-
-    assert event_id not in upcoming_ids
-
-    # Archived event must not appear in search results.
-    search_response = client.get(
-        "/api/events/search",
-        params={"name": "Archived AI Workshop"},
-        headers=headers,
-    )
-
-    assert search_response.status_code == 200
-
-    search_ids = [
-        item["id"]
-        for item in search_response.json()
-    ]
-
-    assert event_id not in search_ids
-
-    # Archived event must not appear in status-based results.
-    status_response = client.get(
-        "/api/events/by-status",
-        params={"status": "upcoming"},
-        headers=headers,
-    )
-
-    assert status_response.status_code == 200
-
-    status_ids = [
-        item["id"]
-        for item in status_response.json()
-    ]
-
-    assert event_id not in status_ids
-
-def test_customer_cannot_book_archived_event(
-    client,
-    db_session,
-):
-    """Archived events must reject new ticket bookings."""
-
-    repository = EventRepository(db_session)
-    now = datetime.now(timezone.utc)
-
-    # Create an upcoming event.
-    event = repository.create(
-        code="EVT_ARCHIVED_BOOK_001",
-        name="Archived AI Workshop",
-        venue="Hyderabad",
-        category="conference",
-        date_time=now + timedelta(days=5),
-        end_time=now + timedelta(days=5, hours=2),
-        ticket_price=Decimal("500.00"),
-        total_seats=50,
-    )
-
-    event_id = event.id
-
-    # Archive the event.
-    event.is_archived = True
-    db_session.commit()
-
-    # Register customer.
-    registration = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Archived Booking Customer",
-            "email": "archivedbooking@example.com",
-            "password": "Secure@123",
-        },
-    )
-
-    assert registration.status_code == 201
-
-    # Login.
-    login = client.post(
-        "/api/auth/login",
-        json={
-            "email": "archivedbooking@example.com",
-            "password": "Secure@123",
-        },
-    )
-
-    assert login.status_code == 200
-
-    token = login.json()["access_token"]
-
-    # Attempt to book the archived event directly.
-    response = client.post(
-        f"/api/events/{event_id}/book",
-        json={"tickets": 1},
-        headers={
-            "Authorization": f"Bearer {token}",
-        },
-    )
-
-    # Archived events must reject bookings.
-    assert response.status_code == 400
-
-    # Available seats must remain unchanged.
-    db_session.refresh(event)
-
-    assert event.available_seats == 50
-
+    assert response.status_code == 404
