@@ -263,3 +263,59 @@ def test_unauthenticated_user_cannot_create_event(client):
     }
 
     assert response.headers["WWW-Authenticate"] == "Bearer"
+
+def test_authenticated_user_can_view_upcoming_events(client, db_session):
+    from app.repositories.event import EventRepository
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    # Create an upcoming event directly in the test database
+    repository = EventRepository(db_session)
+
+    repository.create(
+        code="EVT3001",
+        name="Hyderabad Music Festival",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=datetime(2027, 6, 15, 18, 0, tzinfo=timezone.utc),
+        ticket_price=Decimal("599.00"),
+        total_seats=150,
+    )
+
+    # Register a customer
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test Customer",
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    # Login as customer
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "customer@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Request upcoming events with JWT
+    response = client.get(
+        "/api/events",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert isinstance(events, list)
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT3001"
+    assert events[0]["available_seats"] == 150
