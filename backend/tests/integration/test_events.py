@@ -1415,3 +1415,57 @@ def test_customer_cannot_update_event(client, db_session):
     # The event must remain unchanged.
     db_session.refresh(event)
     assert event.name == "Protected Concert"
+
+def test_customer_cannot_delete_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_DELETE_AUTH_001",
+        name="Protected Delete Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    event_id = event.id
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Delete Security Customer",
+            "email": "deletesecurity@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "deletesecurity@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.delete(
+        f"/api/events/{event_id}",
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+    # Verify the event still exists in PostgreSQL.
+    db_session.expire_all()
+    assert db_session.get(Event, event_id) is not None
