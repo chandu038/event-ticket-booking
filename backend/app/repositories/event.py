@@ -238,3 +238,14 @@ class EventRepository:
 
         self.db.refresh(event)
         return event
+    
+    def delete(self, event_id: int) -> bool:
+        event = self.db.get(Event, event_id)
+
+        if event is None:
+            return False
+
+        self.db.delete(event)
+        self.db.commit()
+
+        return True

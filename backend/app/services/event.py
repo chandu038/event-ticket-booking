@@ -68,3 +68,6 @@ class EventService:
         data: EventCreate,
     ) -> Event | None:
         return self.event_repository.update(event_id, data)
+    
+    def delete_event(self, event_id: int) -> bool:
+        return self.event_repository.delete(event_id)

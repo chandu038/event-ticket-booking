@@ -134,3 +134,21 @@ def update_event(
         )
 
     return EventResponse.model_validate(event)
+
+@router.delete(
+    "/{event_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_event(
+    event_id: int,
+    current_user: User = Depends(require_admin),
+    service: EventService = Depends(get_event_service),
+) -> None:
+
+    deleted = service.delete_event(event_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found",
+        )
