@@ -526,3 +526,68 @@ def test_authenticated_user_can_search_events_by_name(
     assert len(events) == 1
     assert events[0]["code"] == "EVT_SEARCH_001"
     assert events[0]["name"] == "Hyderabad Music Festival"
+def test_authenticated_user_can_search_events_by_venue(
+    client, db_session
+):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    repository.create(
+        code="EVT_VENUE_001",
+        name="Music Festival",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    repository.create(
+        code="EVT_VENUE_002",
+        name="Tech Conference",
+        venue="Bangalore Convention Centre",
+        category="conference",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Venue Customer",
+            "email": "venue@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "venue@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    response = client.get(
+        "/api/events/search",
+        params={"venue": "hyderabad"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT_VENUE_001"
+    assert events[0]["venue"] == "Hyderabad Auditorium"
