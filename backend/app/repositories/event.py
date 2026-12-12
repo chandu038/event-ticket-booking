@@ -6,7 +6,7 @@ from psycopg.errors import UniqueViolation
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
+from sqlalchemy import select, delete
 from app.core.exceptions import DuplicateEventCodeError
 from app.models.booking import Booking
 from app.models.event import Event
@@ -60,16 +60,21 @@ class EventRepository:
         self.db.refresh(event)
         return event
 
+    
     def get_upcoming_events(self) -> list[Event]:
         now = datetime.now(timezone.utc)
 
         statement = (
             select(Event)
-            .where(Event.date_time > now)
+            .where(
+                Event.date_time > now,
+                Event.is_archived.is_(False),
+            )
             .order_by(Event.date_time.asc())
         )
 
         return list(self.db.scalars(statement).all())
+
 
     def search_by_name(self, name: str) -> list[Event]:
         now = datetime.now(timezone.utc)
@@ -78,6 +83,7 @@ class EventRepository:
             select(Event)
             .where(
                 Event.date_time > now,
+                Event.is_archived.is_(False),
                 Event.name.ilike(f"%{name}%"),
             )
             .order_by(Event.date_time.asc())
@@ -92,6 +98,7 @@ class EventRepository:
             select(Event)
             .where(
                 Event.date_time > now,
+                Event.is_archived.is_(False),
                 Event.venue.ilike(f"%{venue}%"),
             )
             .order_by(Event.date_time.asc())
@@ -106,6 +113,7 @@ class EventRepository:
             select(Event)
             .where(
                 Event.date_time > now,
+                Event.is_archived.is_(False),
                 Event.category == category,
             )
             .order_by(Event.date_time.asc())
@@ -120,7 +128,10 @@ class EventRepository:
     ) -> list[Event]:
         now = datetime.now(timezone.utc)
 
-        statement = select(Event).where(Event.date_time > now)
+        statement = select(Event).where(
+            Event.date_time > now,
+            Event.is_archived.is_(False),
+        )
 
         if date_from is not None:
             statement = statement.where(
@@ -143,7 +154,10 @@ class EventRepository:
     ) -> list[Event]:
         now = datetime.now(timezone.utc)
 
-        statement = select(Event).where(Event.date_time > now)
+        statement = select(Event).where(
+            Event.date_time > now,
+            Event.is_archived.is_(False),
+        )
 
         if min_price is not None:
             statement = statement.where(
@@ -171,7 +185,10 @@ class EventRepository:
     ) -> list[Event]:
         now = datetime.now(timezone.utc)
 
-        statement = select(Event).where(Event.date_time > now)
+        statement = select(Event).where(
+            Event.date_time > now,
+            Event.is_archived.is_(False),
+        )
 
         if name is not None:
             statement = statement.where(
@@ -213,15 +230,18 @@ class EventRepository:
         return list(self.db.scalars(statement).all())
 
     
+    
     def get_events_by_status(
         self,
         event_status: str,
     ) -> list[Event]:
-        """Retrieve events by their calculated time-based status."""
+        """Retrieve non-archived events by lifecycle status."""
 
         now = datetime.now(timezone.utc)
 
-        statement = select(Event)
+        statement = select(Event).where(
+            Event.is_archived.is_(False)
+        )
 
         if event_status == "upcoming":
             statement = statement.where(
@@ -310,8 +330,15 @@ class EventRepository:
         self.db.refresh(event)
         return event
 
+    
     def delete(self, event_id: int) -> bool:
-        # Lock the event before checking its bookings.
+        """
+        Permanently delete an event regardless of
+        its start time, end time, or status.
+
+        Also delete associated booking records.
+        """
+
         event = self.db.get(
             Event,
             event_id,
@@ -321,23 +348,61 @@ class EventRepository:
         if event is None:
             return False
 
-        # Reject deletion when any booking exists,
-        # including cancelled bookings.
-        existing_booking = self.db.scalar(
+        # Delete associated bookings first.
+        self.db.execute(
+            delete(Booking).where(
+                Booking.event_id == event_id
+            )
+        )
+
+        # Permanently delete the event.
+        self.db.delete(event)
+        self.db.commit()
+
+        return True
+
+    
+    def remove(self, event_id: int) -> bool:
+        """
+        Remove an event.
+
+        - No booking history: permanently delete the event.
+        - Existing booking history: archive the event.
+        - Preserve all booking records.
+        """
+
+        # Lock the event row to prevent concurrent removals.
+        event = self.db.scalar(
+            select(Event)
+            .where(Event.id == event_id)
+            .with_for_update()
+        )
+
+        if event is None:
+            return False
+
+        # Check all booking history, including cancelled bookings.
+        existing_booking_id = self.db.scalar(
             select(Booking.id)
             .where(Booking.event_id == event_id)
             .limit(1)
         )
 
-        if existing_booking is not None:
-            raise ValueError(
-                "Cannot delete an event with existing bookings"
-            )
+        if existing_booking_id is not None:
+            # Soft removal: preserve the event and its bookings.
+            event.is_archived = True
 
+            self.db.commit()
+            self.db.refresh(event)
+
+            return True
+
+        # Hard removal: no booking history exists.
         self.db.delete(event)
         self.db.commit()
 
         return True
+
 
     def add_seats(
         self,

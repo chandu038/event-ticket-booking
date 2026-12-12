@@ -102,8 +102,10 @@ class EventService:
     ) -> Event | None:
         return self.event_repository.update(event_id, data)
 
+    
     def delete_event(self, event_id: int) -> bool:
-        return self.event_repository.delete(event_id)
+        return self.event_repository.remove(event_id)
+
 
     def add_seats(
         self,
@@ -111,3 +113,4 @@ class EventService:
         seats: int,
     ) -> Event | None:
         return self.event_repository.add_seats(event_id, seats)
+    

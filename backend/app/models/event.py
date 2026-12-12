@@ -1,7 +1,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-
+from sqlalchemy import Boolean
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -87,3 +87,9 @@ class Event(Base):
         Integer,
         nullable=False,
     )
+    is_archived = mapped_column(
+    Boolean,
+    nullable=False,
+    default=False,
+    server_default="false",
+)
