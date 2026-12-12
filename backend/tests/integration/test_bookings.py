@@ -383,3 +383,78 @@ def test_customer_cannot_book_started_event(client, db_session):
     assert bookings_response.json() == []
 
 
+def test_customer_cannot_cancel_booking_after_event_starts(client, db_session):
+    from app.models.event import Event
+
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_LATE_CANCEL_001",
+        name="Cancellation Deadline Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Late Cancellation Customer",
+            "email": "latecancel@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "latecancel@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    # Book tickets while the event is upcoming.
+    booking_response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 2},
+        headers=headers,
+    )
+    assert booking_response.status_code == 201
+
+    booking_id = booking_response.json()["id"]
+
+    # Simulate the event having started.
+    event.date_time = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+
+    # Cancellation must now be rejected.
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Cannot cancel a booking after the event starts"
+    )
+
+    # Booking remains confirmed.
+    my_bookings = client.get(
+        "/api/bookings/me",
+        headers=headers,
+    )
+    assert my_bookings.status_code == 200
+    assert my_bookings.json()[0]["status"] == "confirmed"
+
+    # No seats should be restored.
+    db_session.refresh(event)
+    assert event.available_seats == 98
+
