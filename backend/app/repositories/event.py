@@ -90,3 +90,16 @@ class EventRepository:
         )
 
         return list(self.db.scalars(statement).all())
+    def search_by_category(self, category: str) -> list[Event]:
+        now = datetime.now(timezone.utc)
+
+        statement = (
+            select(Event)
+            .where(
+                Event.date_time > now,
+                Event.category == category,
+            )
+            .order_by(Event.date_time.asc())
+        )
+
+        return list(self.db.scalars(statement).all())

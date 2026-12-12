@@ -23,3 +23,5 @@ class EventService:
         return self.event_repository.search_by_name(name)
     def search_events_by_venue(self, venue: str) -> list[Event]:
         return self.event_repository.search_by_venue(venue)
+    def search_events_by_category(self, category: str) -> list[Event]:
+        return self.event_repository.search_by_category(category)

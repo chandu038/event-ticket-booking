@@ -10,6 +10,7 @@ from app.services.event import EventService
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.exceptions import DuplicateEventCodeError
 from app.api.dependencies import get_current_user, require_admin
+from app.schemas.event import EventCategory
 
 
 router = APIRouter(
@@ -68,6 +69,7 @@ def list_upcoming_events(
 def search_events(
     name: str | None = Query(default=None, min_length=1),
     venue: str | None = Query(default=None, min_length=1),
+    category: EventCategory | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     service: EventService = Depends(get_event_service),
 ) -> list[EventResponse]:
@@ -77,6 +79,9 @@ def search_events(
 
     elif venue is not None:
         events = service.search_events_by_venue(venue)
+
+    elif category is not None:
+        events = service.search_events_by_category(category.value)
 
     else:
         events = []
