@@ -324,3 +324,62 @@ def test_customer_cannot_book_more_than_available_seats(client, db_session):
     assert bookings_response.status_code == 200
     assert bookings_response.json() == []
 
+def test_customer_cannot_book_started_event(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_STARTED_001",
+        name="Already Started Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) - timedelta(hours=2),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Started Event Customer",
+            "email": "startedevent@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "startedevent@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"ticket_count": 2},
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Cannot book an event that has started"
+
+    # Event seats must remain unchanged.
+    db_session.refresh(event)
+    assert event.available_seats == 100
+
+    # No booking should be created.
+    bookings_response = client.get(
+        "/api/bookings/me",
+        headers=headers,
+    )
+
+    assert bookings_response.status_code == 200
+    assert bookings_response.json() == []
+
+
