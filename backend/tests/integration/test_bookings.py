@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.repositories.event import EventRepository
+import pytest
 
 
 def test_customer_can_view_own_bookings(client, db_session):
@@ -458,3 +459,115 @@ def test_customer_cannot_cancel_booking_after_event_starts(client, db_session):
     db_session.refresh(event)
     assert event.available_seats == 98
 
+
+def test_customer_can_book_using_tickets_field(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_TICKETS_FIELD_001",
+        name="Ticket Format Test",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ticket Format Customer",
+            "email": "ticketformat@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "ticketformat@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["ticket_count"] == 2
+    assert Decimal(str(response.json()["total_price"])) == Decimal("1000.00")
+
+    db_session.refresh(event)
+    assert event.available_seats == 98
+
+@pytest.mark.parametrize(
+    "invalid_tickets",
+    [0, -1, 1.5, "2", None, True],
+)
+def test_booking_rejects_invalid_ticket_quantities(
+    client, db_session, invalid_tickets
+):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_INVALID_TICKETS_001",
+        name="Ticket Validation Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Ticket Validation Customer",
+            "email": "invalidtickets@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "invalidtickets@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": invalid_tickets},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+    # Invalid booking must not change available seats.
+    db_session.refresh(event)
+    assert event.available_seats == 100
+
+    # Invalid booking must not create a booking record.
+    bookings_response = client.get(
+        "/api/bookings/me",
+        headers=headers,
+    )
+
+    assert bookings_response.status_code == 200
+    assert bookings_response.json() == []
