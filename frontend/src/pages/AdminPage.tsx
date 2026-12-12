@@ -439,7 +439,7 @@ export default function AdminPage() {
           </CardContent>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[950px] text-left text-sm">
+            <table className="w-full min-w-237.5 text-left text-sm">
               <thead className="bg-muted/50 text-xs text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-5 py-3 font-medium">Event</th>

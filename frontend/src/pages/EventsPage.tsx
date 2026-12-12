@@ -150,7 +150,7 @@ export default function EventsPage() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [activeQuery, setActiveQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterError, setFilterError] = useState("");
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
