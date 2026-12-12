@@ -571,3 +571,97 @@ def test_booking_rejects_invalid_ticket_quantities(
 
     assert bookings_response.status_code == 200
     assert bookings_response.json() == []
+
+def test_customers_can_only_view_their_own_bookings(client, db_session):
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_BOOKING_ISOLATION_001",
+        name="Booking Isolation Concert",
+        venue="Hyderabad Stadium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("500.00"),
+        total_seats=100,
+    )
+
+    def register_and_login(name, email):
+        registration = client.post(
+            "/api/auth/register",
+            json={
+                "name": name,
+                "email": email,
+                "password": "Secure@123",
+            },
+        )
+        assert registration.status_code == 201
+
+        login = client.post(
+            "/api/auth/login",
+            json={
+                "email": email,
+                "password": "Secure@123",
+            },
+        )
+        assert login.status_code == 200
+
+        return {
+            "Authorization": f"Bearer {login.json()['access_token']}"
+        }
+
+    # Create two separate customers.
+    customer_a = register_and_login(
+        "Customer A", "isolation-a@example.com"
+    )
+    customer_b = register_and_login(
+        "Customer B", "isolation-b@example.com"
+    )
+
+    # Customer A books two tickets.
+    booking_a = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 2},
+        headers=customer_a,
+    )
+    assert booking_a.status_code == 201
+
+    # Customer B books three tickets.
+    booking_b = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 3},
+        headers=customer_b,
+    )
+    assert booking_b.status_code == 201
+
+    # Customer A sees only their own booking.
+    response_a = client.get(
+        "/api/bookings/me",
+        headers=customer_a,
+    )
+
+    assert response_a.status_code == 200
+    assert len(response_a.json()) == 1
+    assert response_a.json()[0]["id"] == booking_a.json()["id"]
+    assert response_a.json()[0]["user_id"] == booking_a.json()["user_id"]
+
+    # Customer B sees only their own booking.
+    response_b = client.get(
+        "/api/bookings/me",
+        headers=customer_b,
+    )
+
+    assert response_b.status_code == 200
+    assert len(response_b.json()) == 1
+    assert response_b.json()[0]["id"] == booking_b.json()["id"]
+    assert response_b.json()[0]["user_id"] == booking_b.json()["user_id"]
+
+    # Both bookings must belong to different customers.
+    assert booking_a.json()["user_id"] != booking_b.json()["user_id"]
+
+    # Both bookings must remain confirmed.
+    assert response_a.json()[0]["status"] == "confirmed"
+    assert response_b.json()[0]["status"] == "confirmed"
+
+    # Five seats were booked altogether.
+    db_session.refresh(event)
+    assert event.available_seats == 95
