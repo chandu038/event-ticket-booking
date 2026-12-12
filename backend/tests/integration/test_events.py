@@ -5,6 +5,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from app.repositories.event import EventRepository
+from app.models.event import Event
 def test_admin_can_create_event(client, db_session):
     # Create an administrator in the test database
     service = AdminService(UserRepository(db_session))
@@ -1009,3 +1010,62 @@ def test_admin_can_update_event(client, db_session):
     assert response.json()["name"] == "Updated Event Name"
     assert response.json()["venue"] == "New Venue"
     assert response.json()["ticket_price"] == "799.00"
+def test_admin_can_delete_event(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+
+    from app.repositories.event import EventRepository
+
+    # Create an event
+    repository = EventRepository(db_session)
+
+    event = repository.create(
+        code="EVT_DELETE_001",
+        name="Event To Delete",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=datetime.now(timezone.utc) + timedelta(days=30),
+        ticket_price=Decimal("499.00"),
+        total_seats=100,
+    )
+
+    event_id = event.id
+
+    # Create administrator
+    admin_service = AdminService(UserRepository(db_session))
+
+    admin_service.create_admin(
+        UserRegister(
+            name="Delete Admin",
+            email="deleteadmin@example.com",
+            password="Secure@123",
+        )
+    )
+
+    # Login as administrator
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "deleteadmin@example.com",
+            "password": "Secure@123",
+        },
+    )
+
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    # Delete the event
+    response = client.delete(
+        f"/api/events/{event_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 204
+
+    # Confirm the event was deleted from PostgreSQL
+    db_session.expire_all()
+
+    deleted_event = db_session.get(Event, event_id)
+
+    assert deleted_event is None
