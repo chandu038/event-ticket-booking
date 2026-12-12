@@ -7,8 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.booking import Booking
 from app.models.event import Event
-
-
+from sqlalchemy import select
 class BookingRepository:
     def __init__(self, db: Session):
         self.db = db
@@ -54,3 +53,11 @@ class BookingRepository:
         self.db.refresh(booking)
 
         return booking
+    def get_user_bookings(self, user_id: int) -> list[Booking]:
+        statement = (
+            select(Booking)
+            .where(Booking.user_id == user_id)
+            .order_by(Booking.booked_at.desc(), Booking.id.desc())
+        )
+
+        return list(self.db.scalars(statement).all())

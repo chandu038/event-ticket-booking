@@ -19,3 +19,5 @@ class BookingService:
             event_id=event_id,
             ticket_count=ticket_count,
         )
+    def get_my_bookings(self, user_id: int) -> list[Booking]:
+        return self.booking_repository.get_user_bookings(user_id)
