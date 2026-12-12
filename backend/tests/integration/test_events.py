@@ -830,3 +830,82 @@ def test_authenticated_user_can_search_events_by_price_range(
     assert len(events) == 1
     assert events[0]["code"] == "EVT_PRICE_002"
     assert events[0]["ticket_price"] == "999.00"
+def test_authenticated_user_can_search_events_with_combined_filters(
+    client, db_session
+):
+    from datetime import datetime, timedelta, timezone
+    from decimal import Decimal
+    from app.repositories.event import EventRepository
+
+    repository = EventRepository(db_session)
+    future_date = datetime.now(timezone.utc) + timedelta(days=30)
+
+    # Matching category and price
+    repository.create(
+        code="EVT_COMBINED_001",
+        name="Premium Music Concert",
+        venue="Hyderabad Auditorium",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=100,
+    )
+
+    # Matching category, wrong price
+    repository.create(
+        code="EVT_COMBINED_002",
+        name="Budget Music Concert",
+        venue="City Arena",
+        category="concert",
+        date_time=future_date,
+        ticket_price=Decimal("299.00"),
+        total_seats=150,
+    )
+
+    # Matching price, wrong category
+    repository.create(
+        code="EVT_COMBINED_003",
+        name="Technology Conference",
+        venue="Convention Centre",
+        category="conference",
+        date_time=future_date,
+        ticket_price=Decimal("999.00"),
+        total_seats=200,
+    )
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Combined Customer",
+            "email": "combined@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "combined@example.com",
+            "password": "Secure@123",
+        },
+    )
+    assert login.status_code == 200
+
+    token = login.json()["access_token"]
+
+    response = client.get(
+        "/api/events/search",
+        params={
+            "category": "concert",
+            "min_price": "500",
+            "max_price": "1500",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+
+    events = response.json()
+    assert len(events) == 1
+    assert events[0]["code"] == "EVT_COMBINED_001"
