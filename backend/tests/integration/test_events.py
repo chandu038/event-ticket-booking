@@ -319,3 +319,9 @@ def test_authenticated_user_can_view_upcoming_events(client, db_session):
     assert len(events) == 1
     assert events[0]["code"] == "EVT3001"
     assert events[0]["available_seats"] == 150
+    
+def test_unauthenticated_user_cannot_view_events(client):
+    response = client.get("/api/events")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
