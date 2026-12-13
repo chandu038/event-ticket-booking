@@ -9,6 +9,8 @@ https://event-ticket-booking-xi-ochre.vercel.app/
 Reviewers can register a new customer account directly from the application.
 
 Customer features:
+## Customer email : "user1@example.com"
+## Customer password : "Userone@123"
 - Browse and search events
 - Book tickets
 - View booking history
